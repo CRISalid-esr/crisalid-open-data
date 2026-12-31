@@ -21,6 +21,15 @@ query FindStructure($public_id: ID!) {
 }
 """
 
+_FIND_REFERRERS = """
+query FindReferrers($uid: ID!, $limit: Int!, $offset: Int!) {
+  organizationUnits(
+    where: { OR: [{ part_of_SOME: { uid_EQ: $uid } }, { member_of_SOME: { uid_EQ: $uid } }] }
+    limit: $limit, offset: $offset, sort: [{ uid: ASC }]
+  ) { uid external }
+}
+"""
+
 _READ = """
 query ReadStructures($uids: [ID!]!) {
   organizationUnits(where: { uid_IN: $uids }) {
@@ -48,13 +57,7 @@ class GraphQLStructures(StructuresSource):
         self._page_size = page_size
 
     async def list_uids(self) -> Tuple[str, ...]:
-        uids: Dict[str, None] = {}  # in order; pages may overlap if the source changes
-        offset = 0
-        # Until an empty page: a short one may only mean that the server limits their size
-        while rows := await self._rows(_LIST, limit=self._page_size, offset=offset):
-            offset += len(rows)
-            uids.update((item.uid, None) for item in map(_identity, rows) if not item.external)
-        return tuple(uids)
+        return tuple(item.uid for item in await self._pages(_LIST) if not item.external)
 
     async def read(self, uids: Iterable[str]) -> Dict[str, StructureSource]:
         structures = map(_structure, await self._rows(_READ, uids=list(uids)))
@@ -66,6 +69,21 @@ class GraphQLStructures(StructuresSource):
         if len(uids) > 1:
             raise SourceError(f"Several structures have the public_id {public_id}")
         return uids[0] if uids else None
+
+    async def find_referrers(self, uid: str) -> Tuple[StructureIdentity, ...]:
+        return await self._pages(_FIND_REFERRERS, uid=uid)
+
+    async def _pages(self, query: str, **variables: Any) -> Tuple[StructureIdentity, ...]:
+        """Read all the pages of a list, in order."""
+        found: Dict[str, StructureIdentity] = {}  # pages may overlap if the source changes
+        offset = 0
+        # Until an empty page: a short one may only mean that the server limits their size
+        while rows := await self._rows(
+                query, limit=self._page_size, offset=offset, **variables
+        ):
+            offset += len(rows)
+            found.update((item.uid, item) for item in map(_identity, rows))
+        return tuple(found.values())
 
     async def _rows(self, query: str, **variables: Any) -> List[Any]:
         rows = (await self._client.query(query, variables)).get("organizationUnits")

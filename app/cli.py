@@ -2,8 +2,9 @@
 Command line. Options and exit status only: the work is done elsewhere.
 """
 import asyncio
+import signal
 import sys
-from typing import Annotated
+from typing import Annotated, Tuple
 
 import httpx
 import typer
@@ -13,12 +14,15 @@ from pydantic import ValidationError
 from app.config import get_app_settings
 from app.logs import configure_logging
 from app.mapping.iris import PublicIris
+from app.messaging.handler import SignalHandler
+from app.messaging.listener import ListenerError, listen as follow_events
 from app.pipeline import Pipeline
 from app.rebuild import FullPass
 from app.rules.engine import RuleEngine
 from app.rules.loader import load_rules
 from app.rules.registry import RulesError, RuleSet
 from app.settings.app_settings import AppSettings
+from app.source.base import StructuresSource
 from app.source.graphql_client import GraphQLClient
 from app.source.structures import GraphQLStructures
 from app.store.base import RdfStore
@@ -26,6 +30,7 @@ from app.store.dry_run import DryRunStore
 from app.store.http import HttpStore
 
 _TIMEOUT_SECONDS = 30
+_CLOSING_SECONDS = 1
 
 # Detailed tracebacks show local variables, which may hold data or the API key
 app = typer.Typer(pretty_exceptions_enable=False, no_args_is_help=True)
@@ -50,24 +55,79 @@ def rebuild(
         raise typer.BadParameter("--triples requires --dry-run")
     # In a dry run, standard output is for the report
     configure_logging(sys.stderr if dry_run else sys.stdout)
+    settings, rules = _configuration()
+    if not asyncio.run(_rebuild(settings, rules, dry_run, triples)):
+        raise typer.Exit(1)
+
+
+@app.command()
+def listen() -> None:
+    """Follow the events of the knowledge graph, and sync what they name, until stopped."""
+    configure_logging(sys.stdout)
+    settings, rules = _configuration()
+    if missing := settings.missing_broker_settings:
+        logger.error("Invalid configuration: missing {}", ", ".join(missing))
+        raise typer.Exit(1)
+    try:
+        asyncio.run(_listen(settings, rules))
+    except ListenerError as error:
+        logger.error("The message broker cannot be used: {}", error)
+        raise typer.Exit(1) from error
+
+
+def _configuration() -> Tuple[AppSettings, RuleSet]:
+    """Load the settings and the rules, or end the command."""
     try:
         settings = get_app_settings()
-        rules = load_rules(settings)
+        return settings, load_rules(settings)
     except (ValidationError, RulesError) as error:
         logger.error("Invalid configuration: {}", error)
         raise typer.Exit(1) from error
-    if not asyncio.run(_rebuild(settings, rules, dry_run, triples)):
-        raise typer.Exit(1)
+
+
+async def _listen(settings: AppSettings, rules: RuleSet) -> None:
+    loop, task, stopped = asyncio.get_running_loop(), asyncio.current_task(), False
+
+    def stop() -> None:
+        nonlocal stopped
+        stopped = True
+        task.cancel()
+        # Again if closing takes long: a broker that does not answer would block each step
+        loop.call_later(_CLOSING_SECONDS, stop)
+
+    # Stopping at once is safe: a graph is replaced in one request, and the message being
+    # handled was not acknowledged
+    for number in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(number, stop)
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
+            pipeline = Pipeline(
+                _source(client, settings), _store(client, settings),
+                RuleEngine(rules), PublicIris(settings.public_base_iri),
+            )
+            await follow_events(settings, SignalHandler(pipeline))
+    except (asyncio.CancelledError, Exception):  # pylint: disable=broad-exception-caught
+        # Closing the connection may also fail
+        if not stopped:
+            raise
+    logger.info("Listener stopped")
+
+
+def _source(client: httpx.AsyncClient, settings: AppSettings) -> StructuresSource:
+    return GraphQLStructures(
+        GraphQLClient(client, settings.graphql_url, settings.graphql_api_key)
+    )
+
+
+def _store(client: httpx.AsyncClient, settings: AppSettings) -> RdfStore:
+    return HttpStore(client, settings.store_query_url, settings.store_graph_url)
 
 
 async def _rebuild(
         settings: AppSettings, rules: RuleSet, dry_run: bool, triples: bool
 ) -> bool:
     async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
-        source = GraphQLStructures(
-            GraphQLClient(client, settings.graphql_url, settings.graphql_api_key)
-        )
-        store: RdfStore = HttpStore(client, settings.store_query_url, settings.store_graph_url)
+        source, store = _source(client, settings), _store(client, settings)
         engine, iris = RuleEngine(rules), PublicIris(settings.public_base_iri)
         if not dry_run:
             return (await FullPass(Pipeline(source, store, engine, iris)).run()).succeeded

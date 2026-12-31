@@ -1,4 +1,8 @@
+import asyncio
 import json
+import os
+import signal
+import socket
 
 import pytest
 from rdflib import Dataset
@@ -92,3 +96,82 @@ def test_invalid_configuration(services, monkeypatch):
     assert result.exit_code == 1
     assert "GRAPHQL_URL" in result.stdout and "SECRET" not in result.output
     assert services[1].writes == []
+
+
+BROKER = {"AMQP_HOST": "127.0.0.1", "AMQP_USER": "reader", "AMQP_PASSWORD": "SECRET"}
+
+
+@pytest.fixture(name="broker")
+def _broker(services, monkeypatch):
+    for name, value in BROKER.items():
+        monkeypatch.setenv(name, value)
+    return services
+
+
+def run_listener():
+    """Run the listener"""
+    return CliRunner().invoke(cli.app, ["listen"])
+
+
+@pytest.mark.parametrize("name", BROKER)
+def test_missing_broker_setting(broker, monkeypatch, name):
+    monkeypatch.delenv(name)
+    result = run_listener()
+    assert result.exit_code == 1
+    [line] = [json.loads(line) for line in result.stdout.splitlines()]
+    assert line["level"] == "ERROR" and line["message"].endswith(f"missing {name}")
+    assert broker[0].reads == []
+
+
+@pytest.mark.usefixtures("broker")
+def test_unreachable_broker(monkeypatch):
+    with socket.socket() as reserved:  # bound but not listening: connections are refused
+        reserved.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("AMQP_PORT", str(reserved.getsockname()[1]))
+        result = run_listener()
+    assert result.exit_code == 1
+    last = json.loads(result.stdout.splitlines()[-1])
+    assert last["level"] == "ERROR" and "broker" in last["message"]
+    assert "SECRET" not in result.output
+
+
+@pytest.mark.usefixtures("broker")
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("closing", [None, OSError("closing failed")])
+def test_termination(monkeypatch, number, closing):
+    async def follow(_settings, _handler):
+        os.kill(os.getpid(), number)
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            if closing:
+                raise closing from None
+            raise
+
+    monkeypatch.setattr(cli, "follow_events", follow)
+    result = run_listener()
+    assert result.exit_code == 0
+    assert json.loads(result.stdout.splitlines()[-1])["message"] == "Listener stopped"
+
+
+@pytest.mark.usefixtures("broker")
+def test_termination_while_the_broker_does_not_answer(monkeypatch):
+    async def follow(_settings, _handler):
+        os.kill(os.getpid(), signal.SIGTERM)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            try:
+                await asyncio.Event().wait()  # closes the consumer
+            finally:
+                await asyncio.Event().wait()  # closes the connection
+
+    monkeypatch.setattr(cli, "_CLOSING_SECONDS", 0.01)
+    monkeypatch.setattr(cli, "follow_events", follow)
+    assert run_listener().exit_code == 0
+
+
+def test_rebuild_without_broker_settings(services, monkeypatch):
+    for name in BROKER:
+        monkeypatch.delenv(name, raising=False)
+    assert run().exit_code == 0 and services[1].writes

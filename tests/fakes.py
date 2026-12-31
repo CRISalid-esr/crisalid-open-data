@@ -16,6 +16,7 @@ class FakeSource(StructuresSource):
         self.failing = set()
         self.available_reads = None  # number of reads before the source is lost
         self.reads = []
+        self.referrer_reads = []
 
     async def list_uids(self):
         return tuple(sorted(uid for uid, item in self.structures.items() if not item.external))
@@ -34,6 +35,13 @@ class FakeSource(StructuresSource):
             uid for uid, item in self.structures.items()
             if item.public_id == public_id and not item.external
         ), None)
+
+    async def find_referrers(self, uid):
+        self.referrer_reads.append(uid)
+        return tuple(
+            item for item in self.structures.values()
+            if uid in {link.target.uid for link in (*item.part_of, *item.member_of)}
+        )
 
     def change(self, uid, **fields):
         """Replace fields of a structure"""

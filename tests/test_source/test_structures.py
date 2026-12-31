@@ -130,3 +130,34 @@ async def test_fake_source_gives_the_fixture():
     assert await source.read(["unknown"]) == {}
     assert await source.find_uid(PUBLIC_ID) == "local-SECRET-UNIV"
     assert await source.find_uid("unknown") is None
+
+
+@pytest.mark.parametrize("max_page", [None, 1])
+@pytest.mark.parametrize("count", [0, 1, 5])
+async def test_referrers_over_several_pages(count, max_page):
+    rows = [{"uid": f"local-{number}", "external": number == 1} for number in range(count)]
+    source = source_of(*rows, max_page=max_page)
+    referrers = await source.find_referrers("parent")
+    assert [(item.uid, item.external) for item in referrers] == [
+        (item["uid"], item["external"]) for item in rows
+    ]
+    variables = source._client.variables  # pylint: disable=protected-access
+    assert {item["uid"] for item in variables} == {"parent"}
+
+
+async def test_invalid_referrer():
+    with pytest.raises(SourceError, match="local-SECRET") as caught:
+        await source_of({"uid": "local-SECRET", "external": "HIDDEN"}).find_referrers("parent")
+    assert "HIDDEN" not in str(caught.value)
+
+
+@pytest.mark.parametrize("uid, expected", [
+    # Through a membership, then through an inclusion
+    ("local-SECRET-SUPPORT", {"local-SECRET-LAB"}),
+    ("local-SECRET-LAB", {"local-SECRET-TEAM"}),
+    ("local-SECRET-UNIV", {"local-SECRET-ADMIN", "local-SECRET-SUPPORT", "local-SECRET-LAB"}),
+    ("local-SECRET-TEAM", set()),
+    ("unknown", set()),
+])
+async def test_referrers_in_the_fake_source(uid, expected):
+    assert {item.uid for item in await FakeSource().find_referrers(uid)} == expected

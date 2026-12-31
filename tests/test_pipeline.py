@@ -8,7 +8,7 @@ from rdflib import URIRef
 from app.config import get_app_settings
 from app.logs import configure_logging
 from app.mapping.iris import PublicIris
-from app.pipeline import Change, Pipeline
+from app.pipeline import Change, InvalidPublicIdError, Pipeline
 from app.source.base import SourceError
 from app.store.base import StoreUnavailableError
 from app.store.memory import MemoryStore
@@ -131,6 +131,28 @@ async def test_no_such_internal_structure(uid):
     sync = pipeline()
     outcome = await sync.sync(uid)
     assert (outcome.change, outcome.decision) == (Change.MISSING, None)
+    assert sync.store.writes == []
+
+
+async def test_graph_of_a_missing_structure_is_removed(logs):
+    sync = pipeline()
+    await sync.sync(TEAM)
+    iri = f"{BASE}/structure/66666666-6666-4666-8666-666666666666"
+    for change in (Change.LEFT, Change.MISSING):  # the second time, there is no graph
+        outcome = await sync.remove(TEAM, "66666666-6666-4666-8666-666666666666")
+        assert (outcome.change, outcome.iri) == (change, iri)
+    assert not await sync.store.has_graph(iri)
+    assert sync.store.writes.count(("delete", iri)) == 1
+    [_, line] = logs()
+    assert (line["entity_type"], line["uid"], line["change"]) == ("structure", TEAM, "left")
+
+
+@pytest.mark.parametrize("public_id", ["", "local-SECRET", "../x"])
+async def test_missing_structure_with_an_invalid_public_id(public_id):
+    sync = pipeline()
+    with pytest.raises(InvalidPublicIdError) as caught:
+        await sync.remove(TEAM, public_id)
+    assert "SECRET" not in str(caught.value)
     assert sync.store.writes == []
 
 

@@ -7,17 +7,22 @@ from enum import Enum
 from typing import Callable, Dict, Optional, Tuple
 
 from loguru import logger
+from pydantic import ValidationError
 from rdflib import Graph, URIRef
 
 from app.evaluation import LoadedStructures, load
 from app.mapping.iris import InvalidIriError, PublicIris
 from app.mapping.structures import to_triples
-from app.models.public.structure import StructureScope
+from app.models.public.structure import StructureRef, StructureScope
 from app.rules.engine import Decision, RuleEngine
 from app.rules.refs import structure_ref
 from app.rules.registry import STRUCTURE
 from app.source.base import StructuresSource
 from app.store.base import RdfStore
+
+
+class InvalidPublicIdError(ValueError):
+    """A public identifier of an unexpected form. The message does not repeat it."""
 
 
 class Change(str, Enum):
@@ -62,7 +67,7 @@ class Pipeline:
         structures = await load(self.source, uid)
         structure = structures[uid]
         if structure is None or structure.external:
-            # Without the structure, its address is unknown: the full pass removes its graph.
+            # Without the structure, its address is unknown: see `remove`.
             # External structures are only written by the structures that refer to them.
             return Outcome(uid, Change.MISSING)
         loaded = LoadedStructures(self.engine, structures, self.today())
@@ -80,6 +85,29 @@ class Pipeline:
         if had_graph != bool(graphs):
             change = Change.ENTERED if graphs else Change.LEFT
         outcome = Outcome(uid, change, publication.decision, iri, tuple(graphs))
+        _log(outcome)
+        return outcome
+
+    async def remove(self, uid: str, public_id: str) -> Outcome:
+        """
+        Delete the graph of an internal structure that is not in the source any more
+
+        :param uid: `uid` of the structure, for the logs only
+        :param public_id: its public identifier, which gives the address of its graph
+        :return: what was done; the change is `missing` if there was no graph
+        :raises InvalidPublicIdError: if the identifier is not a UUID
+        :raises StoreError: if the store refuses an operation
+        """
+        try:
+            ref = StructureRef(scope=StructureScope.INTERNAL, identifier=public_id)
+        except ValidationError:
+            raise InvalidPublicIdError("The public_id is not a valid UUID") from None
+        iri = self.iris.build(ref)
+        change = Change.MISSING
+        if await self.store.has_graph(iri):
+            await self.store.delete_graph(iri)
+            change = Change.LEFT
+        outcome = Outcome(uid, change, iri=iri)
         _log(outcome)
         return outcome
 
@@ -125,9 +153,9 @@ class Pipeline:
 def _log(outcome: Outcome) -> None:
     decision = outcome.decision
     fields = {"entity_type": STRUCTURE, "uid": outcome.uid, "change": outcome.change.value}
-    if decision.failed_condition:
+    if decision and decision.failed_condition:
         fields["condition"] = decision.failed_condition
-    if decision.error:
+    if decision and decision.error:
         fields["error"] = decision.error
-    level = "DEBUG" if outcome.change is Change.UNCHANGED else "INFO"
+    level = "INFO" if outcome.change in (Change.ENTERED, Change.LEFT) else "DEBUG"
     logger.bind(**fields).log(level, "Publication {}", outcome.change.value)

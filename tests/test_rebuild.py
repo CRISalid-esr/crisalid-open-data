@@ -210,7 +210,10 @@ async def test_graph_written_with_another_base(logs):
     summary, _ = await full_pass(store=store)
     assert summary.succeeded and summary.deleted == 1
     assert not await store.has_graph(UNKNOWN_IRI)
-    [warning] = [line for line in logs() if line["level"] == "WARNING"]
+    # Those of rdflib, about the store in memory, have a `logger`
+    [warning] = [
+        line for line in logs() if line["level"] == "WARNING" and "logger" not in line
+    ]
     assert warning["graph"] == UNKNOWN_IRI
 
 

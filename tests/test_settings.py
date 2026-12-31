@@ -12,10 +12,17 @@ ADDRESSES = {
     "STORE_GRAPH_URL": "http://localhost:7878/store",
 }
 
+BROKER = {
+    "AMQP_HOST": "localhost", "AMQP_PORT": "5673", "AMQP_USER": "reader",
+    "AMQP_PASSWORD": "SECRET-PASSWORD",
+}
+
 
 @pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch):
-    for name in ("PUBLIC_BASE_IRI", "RULES_MODULE", "RULES_USE_DEFAULTS", "GRAPHQL_API_KEY"):
+    for name in (
+            "PUBLIC_BASE_IRI", "RULES_MODULE", "RULES_USE_DEFAULTS", "GRAPHQL_API_KEY", *BROKER
+    ):
         monkeypatch.delenv(name, raising=False)
     for name, value in ADDRESSES.items():
         monkeypatch.setenv(name, value)
@@ -101,3 +108,28 @@ def test_api_key_is_optional(monkeypatch, value):
     if value is not None:
         monkeypatch.setenv("GRAPHQL_API_KEY", value)
     assert ProdAppSettings().graphql_api_key is None
+
+
+@pytest.mark.parametrize("value", [None, "", " "])
+def test_broker_is_optional(monkeypatch, value):
+    monkeypatch.setenv("PUBLIC_BASE_IRI", "https://data.example.org")
+    for name in BROKER if value is not None else ():
+        monkeypatch.setenv(name, value)
+    settings = ProdAppSettings()
+    assert settings.missing_broker_settings == ("AMQP_HOST", "AMQP_USER", "AMQP_PASSWORD")
+    assert settings.amqp_port == 5672
+
+
+def test_broker_settings(monkeypatch):
+    monkeypatch.setenv("PUBLIC_BASE_IRI", "https://data.example.org")
+    for name, value in BROKER.items():
+        monkeypatch.setenv(name, value)
+    settings = ProdAppSettings()
+    assert settings.missing_broker_settings == ()
+    assert (settings.amqp_host, settings.amqp_port) == ("localhost", 5673)
+    assert settings.amqp_password.get_secret_value() == "SECRET-PASSWORD"
+    assert "SECRET" not in f"{settings} {settings!r} {settings.model_dump_json()}"
+    monkeypatch.setenv("AMQP_PORT", "none")
+    with pytest.raises(ValidationError, match="AMQP_PORT") as caught:
+        ProdAppSettings()
+    assert "SECRET" not in str(caught.value)
