@@ -57,6 +57,11 @@ class PublicIris:
     def __init__(self, base: str):
         self._base = normalize_base_iri(base)
 
+    @property
+    def base(self) -> str:
+        """Base of the IRIs, without a trailing slash."""
+        return self._base
+
     def build(self, ref: StructureRef) -> str:
         """
         Build the IRI of a structure, which is also that of its named graph

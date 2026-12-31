@@ -1,0 +1,17 @@
+# Triple store for local development only. It is not what gets deployed: see the
+# crisalid-deployment repository.
+#
+# Oxigraph has no authentication: never publish its port beyond 127.0.0.1.
+name: crisalid-open-data-dev
+
+services:
+  oxigraph:
+    image: ghcr.io/oxigraph/oxigraph:0.5.14
+    command: serve --location /data --bind 0.0.0.0:7878
+    ports:
+      - "127.0.0.1:${OXIGRAPH_PORT:-7878}:7878"
+    volumes:
+      - oxigraph-data:/data
+
+volumes:
+  oxigraph-data:

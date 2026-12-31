@@ -6,11 +6,19 @@ from app.settings.app_env_types import AppEnvTypes
 from app.settings.production_settings import ProdAppSettings
 from app.settings.test_settings import TestAppSettings
 
+ADDRESSES = {
+    "GRAPHQL_URL": "http://localhost:4000/graphql",
+    "STORE_QUERY_URL": "http://localhost:7878/query",
+    "STORE_GRAPH_URL": "http://localhost:7878/store",
+}
+
 
 @pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch):
-    for name in ("PUBLIC_BASE_IRI", "RULES_MODULE", "RULES_USE_DEFAULTS"):
+    for name in ("PUBLIC_BASE_IRI", "RULES_MODULE", "RULES_USE_DEFAULTS", "GRAPHQL_API_KEY"):
         monkeypatch.delenv(name, raising=False)
+    for name, value in ADDRESSES.items():
+        monkeypatch.setenv(name, value)
     get_app_settings.cache_clear()
     yield
     get_app_settings.cache_clear()
@@ -60,3 +68,36 @@ def test_empty_rules_module_means_none(monkeypatch):
     monkeypatch.setenv("PUBLIC_BASE_IRI", "https://data.example.org")
     monkeypatch.setenv("RULES_MODULE", "")
     assert ProdAppSettings().rules_module is None
+
+
+@pytest.mark.parametrize("name", ADDRESSES)
+def test_missing_or_invalid_address_is_refused_and_named(monkeypatch, name):
+    monkeypatch.setenv("PUBLIC_BASE_IRI", "https://data.example.org")
+    ProdAppSettings()
+    monkeypatch.setenv(name, "localhost")
+    with pytest.raises(ValidationError, match=name):
+        ProdAppSettings()
+    monkeypatch.delenv(name)
+    with pytest.raises(ValidationError, match=name):
+        ProdAppSettings()
+
+
+def test_api_key_is_never_shown(monkeypatch):
+    monkeypatch.setenv("PUBLIC_BASE_IRI", "https://data.example.org")
+    monkeypatch.setenv("GRAPHQL_API_KEY", "SECRET-KEY")
+    settings = ProdAppSettings()
+    assert settings.graphql_api_key.get_secret_value() == "SECRET-KEY"
+    assert "SECRET" not in f"{settings} {settings!r} {settings.model_dump_json()}"
+    # The error about another setting must not show it either
+    monkeypatch.delenv("STORE_QUERY_URL")
+    with pytest.raises(ValidationError) as caught:
+        ProdAppSettings()
+    assert "SECRET" not in str(caught.value)
+
+
+@pytest.mark.parametrize("value", [None, "", " "])
+def test_api_key_is_optional(monkeypatch, value):
+    monkeypatch.setenv("PUBLIC_BASE_IRI", "https://data.example.org")
+    if value is not None:
+        monkeypatch.setenv("GRAPHQL_API_KEY", value)
+    assert ProdAppSettings().graphql_api_key is None

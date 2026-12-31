@@ -10,5 +10,5 @@ class EvaluationContext:
     rules perform no input or output and decisions are reproducible.
     """
     today: date
-    # is_published(entity_type, uid): whether another internal entity is published
+    # is_published(entity_type, uid): whether another entity is published
     is_published: Callable[[str, str], bool]

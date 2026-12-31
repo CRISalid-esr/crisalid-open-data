@@ -15,7 +15,7 @@ A structure is published only if every condition of the effective list passes. T
 |---|---|
 | `STRUCT-01` | The internal structure is of a known kind (see [structure types](structure-types.md)) |
 
-External structures go through no condition: they are published because a published structure refers to them.
+External structures go through no condition: they are published because a published structure refers to them. If the public view of an external structure cannot be built, it is not published, and the links to it are left out.
 
 ## Writing a module
 
@@ -54,7 +54,7 @@ To disable a default condition, call `registry.disable("STRUCT-01")`. If no othe
 ### Conditions
 
 - A condition receives the structure as read from the graph (`app/models/source/structure.py`) and a context. It must return `True` or `False`: anything else counts as an error, and the structure is not published.
-- `context.today` is the current date, and `context.is_published("structure", uid)` tells whether another internal structure is published.
+- `context.today` is the current date, and `context.is_published("structure", uid)` tells whether another internal structure is published (`"external-structure"` for an external one). It only knows the structures that can be reached by following links from the one being decided on; asking about any other is an error, as are conditions that depend on each other in a loop.
 - Conditions perform no input or output, and never read the clock themselves.
 - An added identifier looks like `P1-STRUCT-10`. The prefix `CORE-` is reserved.
 - The wording is in French. It is optional, but a condition without one appears as such in the list of rules.
@@ -75,7 +75,7 @@ Every replaced or disabled default condition is logged when the rules are loaded
 
 - Without a condition, or when a condition fails with an error, nothing is published.
 - An internal structure without a `public_id` is not published.
-- Links to structures that are not published are removed after the view is built, as are links that the source does not hold.
+- Links to structures that are not published, internal or external, are removed after the view is built, as are links that the source does not hold.
 - Only a valid public view is converted.
 
 When one of these guarantees is the reason of a refusal, the decision gives a reserved identifier:

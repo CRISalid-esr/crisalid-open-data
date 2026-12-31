@@ -83,7 +83,7 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 3. Write a link only if the entity at the other end is published. This is enforced by the core, not by institution rules. A document may still name a contributor who is not published (see decision 14).
 4. Log decisions to standard output, as structured lines, and only when a decision changes: an entity entering or leaving publication, with the identifier of the first failing condition. Unchanged decisions are logged at debug level only. A full pass ends with a summary: counts per entity type and per failing condition.
 5. Provide a dry-run mode that prints what would be published, and why, to standard output, writing nothing to the store. It also answers on demand why a given entity is or is not published, so that decisions need not be archived.
-6. Full pass (`rebuild`), in two steps. First, loop over the source: list every entity through the GraphQL API, type by type (external persons excepted), and sync each one exactly as if an event had been received for it, without emptying the store first. Only the source can reveal entities that have become publishable. Then, loop over the store: list its graphs and clean up the leftovers, i.e. the graphs that the first step did not write. Only the store keeps track of what no longer exists in the source. Each leftover is checked against the source and deleted if its entity no longer exists, or, for a shared object, if nothing refers to it any more.
+6. Full pass (`rebuild`), in two steps. First, loop over the source: list every entity through the GraphQL API, type by type (external persons excepted), and sync each one exactly as if an event had been received for it, without emptying the store first. Only the source can reveal entities that have become publishable. Then, loop over the store: list its graphs and clean up the leftovers, i.e. the graphs that the first step did not write. Only the store keeps track of what no longer exists in the source. A leftover entity graph is checked against the source: deleted if its entity no longer exists, synced otherwise. The graph of a shared object is deleted if no entity graph of the store refers to it any more, directly or through another shared object. A graph whose IRI this service could not have built is deleted. A failure to read the source or the store never causes a deletion: leftovers are only handled once the source has been listed completely, and a source that lists nothing while the store holds graphs stops the pass.
 7. Print the effective list of rules, with the origin of each (default, replaced, disabled, added) and a human-readable text per rule identifier, in French.
 8. Ignore `unchanged` events, harvesting events and change-outcome events.
 9. Log every replaced or disabled default rule at startup. Disabling an unknown identifier is an error.
@@ -189,13 +189,13 @@ Neighbours to re-sync come from GraphQL when the entity still exists, and from t
 | Journal, concept | `uid` (derived from public identifiers) |
 | Contribution, membership, employment, contributor who is not published (every external person included) | none: blank nodes |
 
-The entity type and the identifier can be read back from a graph IRI, which is how a leftover graph is checked against the source: a GraphQL query filtered on `public_id` or on `uid`, depending on the type. Blank nodes are safe here because the graph that holds them is always rewritten as a whole.
+The entity type and the identifier can be read back from a graph IRI, which is how a leftover entity graph is checked against the source: a GraphQL query filtered on `public_id` or on `uid`, depending on the type. An IRI that cannot be read back is that of an unknown graph, which the full pass deletes. Blank nodes are safe here because the graph that holds them is always rewritten as a whole.
 
 **Shared objects** are referred to by several entities and have no event of their own: journals, concepts, external organisations, responsibility positions. They cannot be attached to a single entity, so each has a named graph of its own:
 
 - it is rewritten by the sync of any entity that refers to it (same content whoever writes it);
 - it is published when a published entity refers to it, through a public view like any other;
-- it is never deleted by an entity sync. The full pass removes it once nothing refers to it, when it cleans up leftover graphs.
+- it is never deleted by an entity sync. The full pass removes it once nothing in the store refers to it, when it cleans up leftover graphs.
 
 Never copy the description of a shared object into the graphs that refer to it: stale copies would show two values for the same property.
 
@@ -230,8 +230,8 @@ Decisions are logged to standard output, as structured lines, and only when they
 
 `RdfStore` (`app/store/`) is the only way to reach the triple store. No SPARQL leaves this layer.
 
-- `replace_graph(graph_iri, triples)`, `delete_graph(graph_iri)`, `has_graph(graph_iri)`, `list_graphs()`, `graphs_mentioning(iri)`
-- Implementations: HTTP store (SPARQL 1.1 Protocol + Graph Store Protocol), in-memory (tests), dry-run (prints what would be written to standard output, nothing to the store).
+- `replace_graph(graph_iri, triples)`, `delete_graph(graph_iri)`, `has_graph(graph_iri)`, `list_graphs()`, `graphs_mentioning(iri)`, and `find_forbidden(base_iri)` for the control queries
+- Implementations: HTTP store (SPARQL 1.1 Protocol + Graph Store Protocol), in-memory (tests), dry-run (reads the real store and keeps the writes in memory, so that the pass sees the store as it would be and announces the right deletions).
 
 Oxigraph is the store of the first deployment, **not** a dependency of the design. Nothing outside the HTTP implementation may assume it.
 
@@ -241,7 +241,7 @@ Oxigraph is the store of the first deployment, **not** a dependency of the desig
 
 ```
 listen            — consume events and sync continuously
-rebuild           — sync every entity, then delete leftover graphs [--dry-run]
+rebuild           — sync every entity, then delete leftover graphs [--dry-run [--triples]]
 sync              — sync one entity by type and uid               [--dry-run]
 rules list        — print the effective rules: identifier, origin, wording
 ```
@@ -253,7 +253,13 @@ rules list        — print the effective rules: identifier, origin, wording
 1. **Loop over the source.** List every entity through the GraphQL API, type by type (external persons excepted), and sync each one as if an event had been received for it. Only the source can reveal entities that have become publishable.
 2. **Loop over the store.** List its graphs (`list_graphs()`) and handle the leftovers. Only the store keeps track of what no longer exists in the source.
 
-A **leftover (orphan) graph** is a graph still in the store that the pass did not write: an entity that no longer exists in the source (a lost `deleted` event), or a shared object nothing refers to any more. Each leftover is checked against the source before being deleted, never deleted on the sole ground that the pass did not write it: the listener may have created it while the pass was running.
+A **leftover (orphan) graph** is a graph still in the store that the pass did not write: an entity that no longer exists in the source (a lost `deleted` event), a shared object nothing refers to any more, or a graph at an unknown address. An entity graph is never deleted on the sole ground that the pass did not write it, since the listener may have created it while the pass was running. What happens to a leftover depends on its kind, read from its IRI:
+
+- **Entity graph**: checked against the source. If the entity no longer exists, the graph is deleted; otherwise the entity is synced. If its sync already failed during the pass, the graph is kept.
+- **Shared object**: references are looked for in the store, not in the source, once entity graphs are settled. The source would also give links that are not published. The graph is kept if an entity graph refers to it, directly or through another shared object that is kept, and deleted otherwise.
+- **Unknown graph**, whose IRI this service could not have built with its current settings (another `PUBLIC_BASE_IRI`, for example): deleted, with a warning in the logs. The store must therefore be dedicated to this service.
+
+A failure never causes a deletion. An entity that cannot be read is counted as failed, its graph is kept and the pass goes on. If the source or the store becomes unreachable, the pass stops without removing leftovers. It also stops, without deleting anything, if the source lists no entity while the store holds graphs: an institution that really has nothing left to publish clears its store by hand.
 
 ### Deployment and development environment
 
@@ -277,7 +283,7 @@ Two different things, not to be confused.
 ## 8. Constraints
 
 - Python. All code, identifiers and comments in English.
-- The service runs in a container and assumes no writable filesystem: logs and dry-run output go to standard output, and nothing is written to local files.
+- The service runs in a container and assumes no writable filesystem: logs go to standard output (to standard error in a dry run, whose report takes standard output), and nothing is written to local files.
 - Oxigraph specifically: a single process on its data directory, since reading it from a second process while another one writes is undefined behaviour.
 - The CERIF model is still evolving: conversion stays isolated and versioned.
 - RabbitMQ: one queue for both modes, with a dead-letter queue bound to `dlx.graph`, as the other consumers of the `graph` exchange do for theirs.
