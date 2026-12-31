@@ -4,7 +4,7 @@ Reading of the knowledge graph, which is never written to.
 from abc import ABC, abstractmethod
 from typing import Dict, Iterable, Optional, Tuple
 
-from app.models.source.structure import StructureSource
+from app.models.source.structure import StructureIdentity, StructureSource
 
 
 class SourceError(Exception):
@@ -38,4 +38,13 @@ class StructuresSource(ABC):
 
         :param public_id: the public identifier
         :return: the `uid` of the structure, or None if there is none
+        """
+
+    @abstractmethod
+    async def find_referrers(self, uid: str) -> Tuple[StructureIdentity, ...]:
+        """
+        Find the structures, internal or external, that have a link to another
+
+        :param uid: `uid` of the structure at the other end of the links
+        :return: the structures, each given once
         """

@@ -43,6 +43,7 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 - The Neo4j model itself can be read in the crisalid-ikg repository: Cypher queries in `app/graph/neo4j/queries/` (one `.cypher` file per query), Cypher constraints and indexes in `app/graph/neo4j/neo4j_setup.py`, Pydantic models in `app/models/`.
 - Public identifiers, implemented in IKG (`docs/intents/public-identifiers.md` of crisalid-ikg): the institution's own agents, that is internal persons and internal organisation units, get a `public_id`, an opaque UUID generated once and never changed, distinct from their `uid`. It is exposed by the GraphQL API and carried in the `fields` of person and structure events, `deleted` ones included. No other object has one. External structures, documents, authority organisations, responsibilities, journals and concepts are designated by their `uid`; external persons are not designated at all (see decision 14).
 - Responsibilities have no event of their own. When one is created, updated or deleted, IKG sends both a person event and a structure event, in interactive mode. Both payloads list past, current and future responsibilities.
+- A structure received from the directory always gives a `created` or `updated` event, even when nothing changed: `unchanged` is only sent by the command line of IKG. IKG never deletes a structure: a `deleted` event is only sent by that command line, about a structure that is still in the graph. External structures give events too, with a null `public_id` and nothing that says they are external.
 - No event is sent when a responsibility starts or ends by the passing of time; assume the same for every dated link (memberships, employments). By default this does not matter: a dated fact is published with its dates and stays true whatever the current date (see decision 11). Dates are optional in the source: a link without dates is published without dates.
 - A document absorbed by a merge is not deleted in IKG: it stays in the graph with `to_be_deleted = true` and a `TO_BE_MERGED_INTO` edge to the surviving document. IKG sends a `deleted` event for it, since it has no source record left.
 - External persons (`external: True`) carry no membership or employment. Their affiliations appear only on contributions, as affiliation statements: `(:Contribution)-[:HAS_AFFILIATION_STATEMENT]->(:AuthorityOrganization)`.
@@ -56,7 +57,7 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 2. **One named graph per entity, replaced as a whole.** On each signal, all triples of the entity are recomputed and its graph is overwritten. No diff is ever computed. This only holds if every triple belongs to exactly one entity graph (see 3).
 3. **Every dependent object is attached to exactly one entity and written once, in that entity's graph**: contributions in the document graph; memberships, employments and responsibilities in the person graph; parent links in the child structure graph. No inverse triples. Entity types added later follow the same rule.
 4. **Shared objects get a named graph of their own.** Objects referred to by several entities and with no event of their own (journals, concepts, external organisations, responsibility positions) cannot be attached to a single entity. Each has its own graph, rewritten by the sync of any entity that refers to it, and removed by the full pass once nothing refers to it. A shared object is published when a published entity refers to it, through a public view like any other.
-5. **When an entity enters or leaves publication**, every entity pointing to it is re-synced as a whole. If the entity still exists, neighbours come from GraphQL; if it was deleted, from the store (graphs mentioning its IRI).
+5. **When an entity enters or leaves publication**, every entity pointing to it is re-synced as a whole. If the entity still exists, neighbours come from GraphQL; if it was deleted, from the store (graphs mentioning its IRI). A shared object has no sync of its own: when one points to the entity, the entities that point to it are synced instead.
 6. **Rules are Python code**: one function per condition, each with a stable identifier and a description. An entity is published only if all conditions for its type pass.
 7. **Default rules, overridable by identifier.** The service ships a cautious default rule set, which applies as is when no institution module is given. An institution module can replace a default condition (same identifier), disable one, add its own (identifiers with an institution prefix), replace a public view, or discard the defaults altogether. The core guarantees cannot be overridden: deny by default, no link to an unpublished entity, conversion limited to the public view, an affiliation statement never turned into a membership or an employment.
 8. **Rules produce a public view** of the entity. Conversion only ever receives that view, never the full entity.
@@ -134,19 +135,19 @@ Triple store  ──►  reverse proxy (read queries only)  ──►  public
 
 ### Queues and messages
 
-The primary driver of work is **AMQP** (RabbitMQ). The service binds a single queue to the `graph` exchange (topic, at-least-once delivery), for both modes:
+The primary driver of work is **AMQP** (RabbitMQ). The service binds a single queue to the `graph` exchange (topic, at-least-once delivery), for both modes. Each binding is added with the entity type it is about: only that of structures exists for now, and a new type needs a full pass anyway.
 
 | Queue | Binding | Dead-letter queue |
 |---|---|---|
 | `crisalid-open-data` | `event.structures.structure.*.*`, `event.people.person.*.*`, `event.documents.document.*.*` | `dlq.crisalid-open-data` |
 
-There is no separate queue for interactive messages: giving them priority would serve a waiting user, and there is none here. A large batch does not hold the queue for long, since most of its messages are `unchanged` events, acknowledged without any work.
+There is no separate queue for interactive messages: giving them priority would serve a waiting user, and there is none here. A large batch of people or documents does not hold the queue for long, since most of its messages are `unchanged` events, acknowledged without any work. A load of structures gives an `updated` event for each of them, which costs a few short requests.
 
-The dead-letter queue is bound to `dlx.graph` with the source queue name as routing key. A message whose handler raises is nacked without requeue.
+The dead-letter queue is bound to `dlx.graph` with the source queue name as routing key. A message whose handler raises is rejected without requeue, except while the source or the store is unreachable: the message is then kept and retried, at growing intervals of one minute at most, without limit.
 
 - **The message is only a signal.** Its payload is never converted. State is always re-read from GraphQL, so duplicates and ordering do not matter.
 - `unchanged` events, harvesting events and change-outcome events are acknowledged and ignored.
-- `deleted`: nothing to re-read. For an internal person or structure, the `public_id` is taken from the message, the one case where the payload is used; for the other types, the `uid` of the message is enough. The entity's graph is removed and its neighbours are re-synced.
+- `deleted` is re-read like the rest, since the entity may still exist. Whatever the action, an entity that is not in the source any more has its graph removed and its neighbours re-synced. For an internal person or structure, the address of the graph comes from the `public_id` of the message, the one case where the payload is used beyond the `uid`; for the other types, the `uid` is enough.
 
 The message catalog is at https://crisalid-esr.github.io/crisalid-deployment/map/message_catalog.html.
 
@@ -177,7 +178,7 @@ A link is written only if the entity at the other end is published. This is enfo
 
 **Internal and external persons.** The two do not get the same public view. An internal person is described: names, identifiers, memberships, employments, responsibilities. An external person is not an entity of the store: it has no IRI and no graph, is neither listed by the full pass nor synced, and its events are acknowledged and ignored. It appears only as a blank node on its contributions, with its name and public identifiers, and never carries a membership or an employment. An internal person who is not published appears in the same way. If an external person becomes internal and is published, their documents are re-synced like those of any person entering publication. An affiliation statement belongs to the contribution that bears it, so it is written in the document graph; the organisation it cites is a shared object, with a graph of its own.
 
-Neighbours to re-sync come from GraphQL when the entity still exists, and from the store (`graphs_mentioning(iri)`) when it was deleted.
+Neighbours to re-sync come from GraphQL when the entity still exists, and from the store (`graphs_mentioning(iri)`) when it was deleted. In both cases they are also looked for through external structures. Each is synced once per message at most.
 
 **IRIs.** An entity's IRI is `{PUBLIC_BASE_IRI}/{entity_type}/{id}`, and its named graph has the same IRI. Identifiers are percent-encoded, since some of them are URLs (concepts). The identifier is chosen by this table, with no fallback from one row to another:
 
@@ -306,7 +307,7 @@ Two different things, not to be confused.
 - An internal person or structure without `public_id` (assignment not yet run in IKG, or a creation path that missed it). Proposed answer: it is not published, by the deny-by-default rule.
 - Which concepts to publish: a concept may have no URI, and CERIF-Core has no subject property for documents.
 - For later versions: project events are not republished on the `graph` exchange. Until IKG broadcasts them, projects could reach the store through the full pass only.
-- Whether structure and document events use `unchanged` correctly, i.e. only when nothing changed. Not verified; for persons, see section 8.
+- Whether document events use `unchanged` correctly, i.e. only when nothing changed. Not verified; for persons, see section 8. Settled for structures: in practice their events are never `unchanged` (see section 4).
 - SHACL shapes: there are none in CERIF-Core nor in CERIF-ScholarlyPublicationsModule. CERIF-InstrumentsModule not checked.
 - Whether to publish a description of the structure types at their addresses under `https://crisalid.org/ns/`, and where to maintain it.
 - The IKG intent on public identifiers says that external structures get no address. It has to be corrected (see decision 17).

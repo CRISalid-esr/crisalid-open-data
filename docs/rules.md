@@ -55,6 +55,7 @@ To disable a default condition, call `registry.disable("STRUCT-01")`. If no othe
 
 - A condition receives the structure as read from the graph (`app/models/source/structure.py`) and a context. It must return `True` or `False`: anything else counts as an error, and the structure is not published.
 - `context.today` is the current date, and `context.is_published("structure", uid)` tells whether another internal structure is published (`"external-structure"` for an external one). It only knows the structures that can be reached by following links from the one being decided on; asking about any other is an error, as are conditions that depend on each other in a loop.
+- When a structure enters or leaves publication, the structures that point to it are decided again at once, and so on if they change in turn. A condition that asks `context.is_published` about a direct parent is therefore always up to date. One that depends on anything else about another structure, such as its type, its labels or the publication of a more distant ancestor, only takes effect on a change of the structure itself, or at the next full pass.
 - Conditions perform no input or output, and never read the clock themselves.
 - An added identifier looks like `P1-STRUCT-10`. The prefix `CORE-` is reserved.
 - The wording is in French. It is optional, but a condition without one appears as such in the list of rules.
