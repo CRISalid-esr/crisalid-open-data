@@ -6,6 +6,7 @@ from typing import Optional
 
 from pydantic import ValidationError
 
+from app.models.errors import describe_validation_error
 from app.models.public.structure import PublicStructure
 from app.models.source.structure import StructureIdentity, StructureSource
 from app.rules.context import EvaluationContext
@@ -134,10 +135,9 @@ class RuleEngine:
         })
 
     def _is_published(self, target: StructureIdentity, context: EvaluationContext) -> bool:
-        if target.external:
-            # A shared object is published because a published entity refers to it
-            return self._rules.view(EXTERNAL_STRUCTURE) is not None
-        return context.is_published(STRUCTURE, target.uid) is True
+        # No condition applies to an external structure, but its view may be missing or invalid
+        entity_type = EXTERNAL_STRUCTURE if target.external else STRUCTURE
+        return context.is_published(entity_type, target.uid) is True
 
 
 def _describe(error: Exception) -> str:
@@ -145,9 +145,5 @@ def _describe(error: Exception) -> str:
     if isinstance(error, ContractError):
         return str(error)
     if isinstance(error, ValidationError):
-        details = "; ".join(
-            f"{'.'.join(str(part) for part in item['loc'])}: {item['type']}"
-            for item in error.errors(include_input=False, include_url=False)
-        )
-        return f"{type(error).__name__} ({details})"
+        return describe_validation_error(error)
     return type(error).__name__

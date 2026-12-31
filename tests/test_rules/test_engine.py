@@ -1,9 +1,12 @@
 import pytest
 
 from app.models.public.structure import StructureRef
+from app.rules.context import EvaluationContext
 from app.rules.engine import INVALID_VIEW, NO_PUBLIC_ID, NO_RULE, Decision
-from app.rules.registry import RESERVED_PREFIX
-from tests.helpers import EXTERNAL, PARENT, PARENT_PUBLIC_ID, context, engine, structure
+from app.rules.registry import EXTERNAL_STRUCTURE, RESERVED_PREFIX
+from tests.helpers import (
+    EXTERNAL, PARENT, PARENT_PUBLIC_ID, TODAY, context, engine, structure
+)
 
 LABEL = [{"value": "Nom", "language": "fr"}]
 
@@ -74,9 +77,26 @@ def test_links_to_unpublished_structures_are_pruned():
     assert len(kept.part_of) == 1 and len(kept.member_of) == 2
     pruned = engine().publish(unit, context(published=False)).view
     assert pruned.part_of == ()
-    # An external structure is published because a published one refers to it
-    assert [link.target for link in pruned.member_of] == [
-        StructureRef(scope="external-structure", identifier="uai-0000000X")
+    assert pruned.member_of == ()
+
+
+def test_link_to_an_external_structure_whose_view_fails_is_pruned():
+    unit = structure(member_of=[{"target": PARENT}, {"target": EXTERNAL}])
+    rule_engine = engine("failing_external_view")
+    external = structure(**EXTERNAL)
+    assert rule_engine.evaluate(external, context()).failed_condition == INVALID_VIEW
+
+    def is_published(entity_type, uid):
+        if entity_type == EXTERNAL_STRUCTURE:
+            assert uid == external.uid
+            return rule_engine.evaluate(external, context()).published
+        return True
+
+    evaluation = EvaluationContext(today=TODAY, is_published=is_published)
+    publication = rule_engine.publish(unit, evaluation)
+    assert publication.decision.published
+    assert [link.target for link in publication.view.member_of] == [
+        StructureRef(scope="structure", identifier=PARENT_PUBLIC_ID)
     ]
 
 
