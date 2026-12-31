@@ -55,7 +55,7 @@ Conditions are registered with a decorator, `@condition("structure", "STRUCT-01"
 
 ### 4. The default condition
 
-`STRUCT-01` reads the specific labels given by the GraphQL `types` field, since `generic_type` is `unit` for research and support units alike. It lists the accepted types and not the excluded ones, so that a new kind of unit is unpublished until someone decides.
+`STRUCT-01` reads the specific labels given by the GraphQL `types` field, since `generic_type` is `unit` for research and support units alike. It accepts every kind known today, listed one by one, so that a new kind of unit is unpublished until someone decides.
 
 External structures are not submitted to it: they are shared objects, published because a published entity refers to them.
 
@@ -93,7 +93,7 @@ CERIF Core has no term to tell a research unit from a team, and without one nobo
 
 `dcterms:type` is meant for resources, not literals, so the values are IRIs. Two lists are kept apart, since `team` is a kind and `TEAM` a national type:
 
-- `structure-type`: `institution`, `institution_subdivision`, `doctoral_school`, `research_unit`, `support_unit`, `administrative_unit`, `teaching_unit`, `unit_subdivision`, `team`. Support units are listed for institutions that choose to publish them.
+- `structure-type`: `institution`, `institution_subdivision`, `doctoral_school`, `research_unit`, `support_unit`, `administrative_unit`, `teaching_unit`, `unit_subdivision`, `team`.
 - `national-structure-type`: the national codes known to IKG (`UMR`, `UFR`, `ED`...).
 
 The IRIs belong to the namespace `https://crisalid.org/ns/`, on a domain owned by CRISalid, so that the same query works on every institution's endpoint. The namespace is a constant and not a setting: an institution that changed it would lose that benefit. These IRIs name terms, not entities: they have no named graph, and are not read back by the full pass. Their meaning is documented; publishing a description at these addresses is left for later, outside this repository.
@@ -112,7 +112,7 @@ Mapping tests compare graphs with `rdflib.compare.isomorphic`, since blank nodes
 
 ## Risks / Trade-offs
 
-- [A structure whose parent is not published appears without a parent] → Accepted: attaching it to a more distant ancestor would state a link the source does not hold. With the default rule, this only concerns structures that are part of a support unit.
+- [A structure whose parent is not published appears without a parent] → Accepted: attaching it to a more distant ancestor would state a link the source does not hold. With the default rule, this only concerns structures whose parent is of an unknown kind or has no `public_id`; it matters mostly for institutions that exclude some structures.
 - [Past inclusions are not published, and one with a future end date disappears early] → Accepted: better to leave out an inclusion than to state one that has ended. The lack of dates on `isPartOf` can be raised with euroCRIS.
 - [CERIF is still changing] → Terms are in one module, tied to a commit; a test fails if a term is not in the recorded list.
 - [Type IRIs must never change once published, and nothing answers at these addresses yet] → `/ns/` is kept apart from the pages of the website; an IRI works as an identifier in queries without being resolvable.

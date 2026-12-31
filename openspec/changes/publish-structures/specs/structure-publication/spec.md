@@ -7,15 +7,11 @@ Defines which structures are published by default, what is made public about the
 ## ADDED Requirements
 
 ### Requirement: Default rule for internal structures
-By default, every internal structure SHALL be publishable, except support units.
+By default, every internal structure of a known kind SHALL be publishable.
 
 #### Scenario: Published types
-- **WHEN** an internal structure is an institution, an institution subdivision, a doctoral school, a research unit, an administrative unit, a teaching unit, a unit subdivision or a team
+- **WHEN** an internal structure is an institution, an institution subdivision, a doctoral school, a research unit, a support unit, an administrative unit, a teaching unit, a unit subdivision or a team
 - **THEN** the decision is to publish it
-
-#### Scenario: Excluded type
-- **WHEN** an internal structure is a support unit
-- **THEN** the decision is not to publish it
 
 #### Scenario: Unit of unknown kind
 - **WHEN** an internal structure is a unit with none of the known kinds of unit
@@ -110,7 +106,7 @@ The membership of a structure in another SHALL be expressed as a CERIF `Membersh
 A structure SHALL have no link to a structure that is not published, and SHALL NOT be attached to a more distant ancestor in its place.
 
 #### Scenario: Parent not published
-- **WHEN** an administrative unit is part of a support unit that is part of an institution
+- **WHEN** an institution module excludes support units, and an administrative unit is part of a support unit that is part of an institution
 - **THEN** the administrative unit is published without any inclusion link
 
 ### Requirement: Links are written once

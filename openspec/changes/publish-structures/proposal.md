@@ -8,7 +8,7 @@ The service must publish only what an institution has decided to publish, expres
 
 - Set up the Python project: dependencies, settings, pylint and pytest configuration.
 - Add a rule engine: conditions with stable identifiers, default rules that an institution module can replace, disable or extend, deny by default, and a decision that names the first failing condition.
-- Add the default rule for structures: every internal structure is published, except support units.
+- Add the default rule for structures: every internal structure of a known kind is published.
 - Add the public view of a structure: names, types, public identifiers, links to other structures. Local identifiers can never enter it.
 - Add public IRIs, built in one place, from an identifier fixed per kind of object.
 - Add the conversion of a structure's public view to CERIF triples, with one documented exception: the type of a structure, for which CERIF has no term, is given by `dcterms:type`.

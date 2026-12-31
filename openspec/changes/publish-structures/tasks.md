@@ -26,7 +26,7 @@
 
 ## 5. Default rules for structures
 
-- [ ] 5.1 Implement `STRUCT-01` and its French wording; verify with one fixture per accepted type, for a support unit, and for a unit of unknown kind
+- [ ] 5.1 Implement `STRUCT-01` and its French wording; verify with one fixture per known kind, and for a unit of unknown kind
 - [ ] 5.2 Implement the default public view of a structure; verify with a fixture holding local, unknown and public identifiers
 
 ## 6. Conversion to CERIF
@@ -38,6 +38,6 @@
 
 ## 7. Integration checks
 
-- [ ] 7.1 Test the whole chain, from source fixture to triples, on a synthetic institution with a research unit, a team, a doctoral school under an administrative unit, a support unit and an external supervising institution; verify that the graphs match the expected Turtle files, that the doctoral school keeps its parent, and that the support unit has no graph
+- [ ] 7.1 Test the whole chain, from source fixture to triples, on a synthetic institution with a research unit, a team, a doctoral school under an administrative unit, a support unit and an external supervising institution; verify that the graphs match the expected Turtle files, that the doctoral school keeps its parent, and that an institution module excluding support units removes the graph of the support unit and the links to it
 - [ ] 7.2 Test on that same set that no `uid` or `local` value of an internal structure appears in any triple
 - [ ] 7.3 Run `APP_ENV=TEST pytest` and `pylint --rcfile=.pylintrc app/`; verify that both succeed
