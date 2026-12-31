@@ -1,0 +1,124 @@
+import re
+import sys
+from types import ModuleType
+
+import pytest
+from loguru import logger
+
+from app.config import get_app_settings
+from app.rules.loader import load_rules
+from app.rules.registry import Origin, RulesError
+from tests.helpers import TESTS, context, engine, rules, structure
+
+
+@pytest.fixture(name="logs")
+def _logs():
+    lines = []
+    sink = logger.add(lines.append, format="{message}")
+    yield lines
+    logger.remove(sink)
+
+
+def effective(rule_set):
+    """The effective list, without functions"""
+    return [(rule.identifier, rule.origin.value, rule.wording) for rule in rule_set.rules]
+
+
+def test_defaults_apply_without_a_module(logs):
+    rule_set = rules()
+    assert [(rule.identifier, rule.origin) for rule in rule_set.rules] == [
+        ("STRUCT-01", Origin.DEFAULT)
+    ]
+    assert not logs
+
+
+def test_every_default_condition_has_a_wording():
+    assert all(rule.wording for rule in rules().rules)
+
+
+def test_replace_and_add(logs):
+    rule_set = rules("overriding")
+    # The wording of a replaced condition no longer describes it: it is not kept
+    assert effective(rule_set) == [
+        ("STRUCT-01", "replaced", "Remplacée"),
+        ("P1-STRUCT-10", "added", None),
+        ("P1-STRUCT-11", "added", "Ajoutée"),
+    ]
+    assert len(logs) == 1 and "STRUCT-01" in logs[0] and "replaced" in logs[0]
+
+
+def test_disable(logs):
+    rule_set = rules("disabling")
+    assert [item[:2] for item in effective(rule_set)] == [
+        ("STRUCT-01", "disabled"), ("P1-STRUCT-10", "added")
+    ]
+    assert [rule.identifier for rule in rule_set.conditions("structure")] == ["P1-STRUCT-10"]
+    assert len(logs) == 1 and "STRUCT-01" in logs[0] and "disabled" in logs[0]
+
+
+def test_log_matches_the_effective_list(logs, monkeypatch):
+    # There is only one default condition: add a second one to have both origins at once
+    def two_defaults(registry):
+        registry.condition("structure", "STRUCT-01")(lambda s, c: True)
+        registry.condition("structure", "STRUCT-02")(lambda s, c: True)
+
+    def register(registry):
+        registry.disable("STRUCT-02")
+        registry.condition("structure", "STRUCT-01")(lambda s, c: True)
+
+    module = ModuleType("both_origins")
+    module.register = register
+    monkeypatch.setitem(sys.modules, "both_origins", module)
+    monkeypatch.setattr("app.rules.loader.register_defaults", two_defaults)
+    rule_set = load_rules(
+        get_app_settings().model_copy(update={"rules_module": "both_origins"})
+    )
+    assert [line.strip() for line in logs] == [
+        f"Default condition {rule.identifier}: {rule.origin.value}" for rule in rule_set.rules
+    ]
+    assert {rule.origin for rule in rule_set.rules} == {Origin.REPLACED, Origin.DISABLED}
+
+
+def test_replaced_view(logs):
+    unit = structure(descriptions=[{"value": "Text", "language": "en"}])
+    assert engine().publish(unit, context()).view.descriptions
+    logs.clear()
+    assert engine("without_descriptions").publish(unit, context()).view.descriptions == ()
+    assert len(logs) == 1 and "structure" in logs[0]
+
+
+def test_discarded_defaults(logs):
+    rule_set = rules(use_defaults=False)
+    assert rule_set.rules == ()
+    assert len(logs) == 1
+
+
+@pytest.mark.parametrize("module, message", [
+    ("invalid_disable", "STRUCT-99"),
+    ("invalid_prefix", "STRUCT-99"),
+    ("invalid_reserved", "CORE-STRUCT-01"),
+    ("invalid_twice", "P1-STRUCT-10"),
+    ("invalid_type", "structures"),
+    ("invalid_view_type", "structures"),
+    ("invalid_error", "invalid_error"),
+    ("invalid_no_register", "register"),
+    ("does_not_exist", "does_not_exist"),
+])
+def test_invalid_modules_are_refused(module, message):
+    with pytest.raises(RulesError, match=message):
+        rules(module)
+
+
+def test_documented_example(monkeypatch):
+    text = (TESTS.parent / "docs/rules.md").read_text(encoding="utf-8")
+    code = re.search(r"```python\n(.*?)```", text, flags=re.DOTALL).group(1)
+    module = ModuleType("documented_example")
+    exec(code, module.__dict__)  # pylint: disable=exec-used
+    monkeypatch.setitem(sys.modules, "documented_example", module)
+    rule_set = load_rules(
+        get_app_settings().model_copy(update={"rules_module": "documented_example"})
+    )
+    assert [item[:2] for item in effective(rule_set)] == [
+        ("STRUCT-01", "replaced"), ("P1-STRUCT-10", "added")
+    ]
+    assert all(rule.wording for rule in rule_set.rules)

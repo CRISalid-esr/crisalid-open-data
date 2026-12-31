@@ -1,0 +1,60 @@
+[
+  {
+    "uid": "local-SECRET-UNIV", "public_id": "11111111-1111-4111-8111-111111111111", "external": false,
+    "types": ["OrganizationUnit", "Institution"], "national_type": "UNIV",
+    "long_labels": [{"language": "fr", "value": "Université Exemple"}, {"language": "en", "value": "Example University"}],
+    "short_labels": [{"language": "fr", "value": "UE"}],
+    "identifiers": [{"type": "local", "value": "SECRET-UNIV"}, {"type": "ror", "value": "0abcdef12"}]
+  },
+  {
+    "uid": "local-SECRET-ADMIN", "public_id": "22222222-2222-4222-8222-222222222222", "external": false,
+    "types": ["OrganizationUnit", "Unit", "AdministrativeUnit"], "national_type": null,
+    "long_labels": [{"language": "fr", "value": "Direction de la recherche"}],
+    "identifiers": [{"type": "local", "value": "SECRET-ADMIN"}],
+    "part_of": [{"target": {"uid": "local-SECRET-UNIV", "public_id": "11111111-1111-4111-8111-111111111111", "external": false}}]
+  },
+  {
+    "uid": "local-SECRET-ED", "public_id": "33333333-3333-4333-8333-333333333333", "external": false,
+    "types": ["OrganizationUnit", "DoctoralSchool"], "national_type": "ED",
+    "long_labels": [{"language": "fr", "value": "École doctorale Exemple"}],
+    "identifiers": [{"type": "local", "value": "SECRET-ED"}],
+    "part_of": [{"target": {"uid": "local-SECRET-ADMIN", "public_id": "22222222-2222-4222-8222-222222222222", "external": false}}]
+  },
+  {
+    "uid": "local-SECRET-SUPPORT", "public_id": "44444444-4444-4444-8444-444444444444", "external": false,
+    "types": ["OrganizationUnit", "Unit", "SupportUnit"], "national_type": null,
+    "long_labels": [{"language": "fr", "value": "Service d'appui"}],
+    "identifiers": [{"type": "local", "value": "SECRET-SUPPORT"}],
+    "part_of": [{"target": {"uid": "local-SECRET-UNIV", "public_id": "11111111-1111-4111-8111-111111111111", "external": false}}]
+  },
+  {
+    "uid": "local-SECRET-LAB", "public_id": "55555555-5555-4555-8555-555555555555", "external": false,
+    "types": ["OrganizationUnit", "Unit", "ResearchUnit"], "national_type": "UMR",
+    "long_labels": [{"language": "fr", "value": "Laboratoire Exemple"}],
+    "short_labels": [{"language": "fr", "value": "LABEXEMPLE"}],
+    "descriptions": [{"language": "en", "value": "A laboratory that does not exist."}],
+    "identifiers": [{"type": "local", "value": "SECRET-LAB"}, {"type": "nns", "value": "000000000A"}],
+    "part_of": [],
+    "member_of": [
+      {"position": "main_supervision", "start_date": "2020-01-01", "end_date": null,
+       "target": {"uid": "local-SECRET-UNIV", "public_id": "11111111-1111-4111-8111-111111111111", "external": false}},
+      {"position": "associated_supervision", "start_date": null, "end_date": null,
+       "target": {"uid": "uai-0000000X", "public_id": null, "external": true}},
+      {"position": null, "start_date": null, "end_date": null,
+       "target": {"uid": "local-SECRET-SUPPORT", "public_id": "44444444-4444-4444-8444-444444444444", "external": false}}
+    ]
+  },
+  {
+    "uid": "local-SECRET-TEAM", "public_id": "66666666-6666-4666-8666-666666666666", "external": false,
+    "types": ["OrganizationUnit", "Team"], "national_type": "TEAM",
+    "long_labels": [{"language": "fr", "value": "Équipe Exemple"}],
+    "identifiers": [{"type": "local", "value": "SECRET-TEAM"}],
+    "part_of": [{"target": {"uid": "local-SECRET-LAB", "public_id": "55555555-5555-4555-8555-555555555555", "external": false}}]
+  },
+  {
+    "uid": "uai-0000000X", "public_id": null, "external": true,
+    "types": ["OrganizationUnit", "Institution"], "national_type": "EPST",
+    "long_labels": [{"language": "fr", "value": "Organisme Exemple"}],
+    "identifiers": [{"type": "uai", "value": "0000000X"}]
+  }
+]

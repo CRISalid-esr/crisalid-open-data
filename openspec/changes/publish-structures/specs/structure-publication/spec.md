@@ -17,6 +17,10 @@ By default, every internal structure of a known kind SHALL be publishable.
 - **WHEN** an internal structure is a unit with none of the known kinds of unit
 - **THEN** the decision is not to publish it
 
+#### Scenario: Several known kinds
+- **WHEN** an internal structure carries the labels of two known kinds, such as a research unit and a support unit
+- **THEN** the decision is not to publish it, since its kind cannot be established
+
 ### Requirement: External structures are shared objects
 An external structure SHALL be convertible through a public view of its own, whatever its type, and SHALL NOT be submitted to the conditions for internal structures.
 
@@ -47,8 +51,8 @@ A structure SHALL be expressed as a CERIF `Organisation_Unit`, with its long lab
 - **THEN** it has two names, each with its language tag
 
 #### Scenario: Undetermined language
-- **WHEN** the language of a label is `und` or is not a valid language tag
-- **THEN** the label is written without a language tag
+- **WHEN** the language of a label is undetermined, missing, or not a valid language tag
+- **THEN** the label is written with the language tag `und`
 
 ### Requirement: Structure types
 A structure SHALL have a `dcterms:type` for its kind and, when it is known, another for its national type. Both values SHALL be IRIs of the CRISalid namespace. `dcterms:type` SHALL be the only property outside CERIF and RDF in the triples.
@@ -117,8 +121,12 @@ A link SHALL be written only in the graph of the structure that carries it, with
 - **THEN** the graph of the unit does not mention the team
 
 ### Requirement: No local data in the triples
-The triples of a structure SHALL contain neither the `uid` nor any `local` identifier of an internal structure, whether it is the subject or the target of a link.
+The triples of a structure SHALL NOT contain the `uid` of an internal structure, nor give a `local` identifier as an identifier or within an IRI, whether the structure is the subject or the target of a link. A public text, such as an acronym, MAY happen to be equal to a `local` identifier.
 
 #### Scenario: Internal parent
 - **WHEN** a team and its parent unit both have a `uid` that embeds a local identifier
 - **THEN** neither `uid` appears anywhere in the triples of the team
+
+#### Scenario: Acronym equal to a local identifier
+- **WHEN** the short label of a structure has the same value as its `local` identifier
+- **THEN** the value is published as an acronym, and not as an identifier

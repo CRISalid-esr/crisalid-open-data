@@ -1,0 +1,5 @@
+# French wording of the default conditions, by identifier
+STRUCT-01: >-
+  La structure est d'un type connu : établissement, composante, école doctorale,
+  unité de recherche, d'appui, administrative ou d'enseignement, subdivision d'unité
+  ou équipe.
