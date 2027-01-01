@@ -1,5 +1,5 @@
 """
-Builders of synthetic structures, and access to the test files
+Builders of synthetic entities, and access to the test files
 """
 import json
 from datetime import date
@@ -9,6 +9,7 @@ from rdflib import Graph
 from rdflib.compare import graph_diff, isomorphic, to_isomorphic
 
 from app.config import get_app_settings
+from app.models.source.person import PersonSource
 from app.models.source.structure import StructureSource
 from app.rules.context import EvaluationContext
 from app.rules.engine import RuleEngine
@@ -32,10 +33,30 @@ def structure(**fields) -> StructureSource:
     } | fields)
 
 
+def person(**fields) -> PersonSource:
+    """Build an internal person without documents or links, with the given fields replaced"""
+    return PersonSource.model_validate({
+        "uid": "local-SECRET",
+        "public_id": PUBLIC_ID,
+        "external": False,
+        "display_name": "Camille Exemple",
+        "has_documents": False,
+    } | fields)
+
+
+def _load(file, model) -> dict:
+    content = json.loads((TESTS / "fixtures" / file).read_text(encoding="utf-8"))
+    return {item["uid"]: model.model_validate(item) for item in content}
+
+
 def institution() -> dict:
     """Load the synthetic institution, by uid"""
-    content = json.loads((TESTS / "fixtures/institution.json").read_text(encoding="utf-8"))
-    return {item["uid"]: StructureSource.model_validate(item) for item in content}
+    return _load("institution.json", StructureSource)
+
+
+def people() -> dict:
+    """Load the people of the synthetic institution, by uid"""
+    return _load("people.json", PersonSource)
 
 
 def context(published=True) -> EvaluationContext:

@@ -3,3 +3,6 @@ STRUCT-01: >-
   La structure est d'un type connu : établissement, composante, école doctorale,
   unité de recherche, d'appui, administrative ou d'enseignement, subdivision d'unité
   ou équipe.
+PERS-01: >-
+  La personne a au moins un document, ou bien elle est membre d'une unité de recherche
+  publiée et d'aucune école doctorale.

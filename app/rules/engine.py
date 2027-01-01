@@ -7,15 +7,16 @@ from typing import Optional
 from pydantic import ValidationError
 
 from app.models.errors import describe_validation_error
-from app.models.public.structure import PublicStructure
-from app.models.source.structure import StructureIdentity, StructureSource
+from app.models.public.base import PublicModel
+from app.models.source.base import EntityIdentity
 from app.rules.context import EvaluationContext
-from app.rules.refs import structure_ref
-from app.rules.registry import EXTERNAL_STRUCTURE, STRUCTURE, RuleSet
+from app.rules.entity_types import EntityType, targets, type_of
+from app.rules.registry import RuleSet
 
 NO_RULE = "CORE-NO-RULE"
 NO_PUBLIC_ID = "CORE-NO-PUBLIC-ID"
 INVALID_VIEW = "CORE-INVALID-VIEW"
+EXTERNAL = "CORE-EXTERNAL"
 
 
 class ContractError(Exception):
@@ -37,69 +38,74 @@ class Decision:
 class Publication:
     """A decision and, when it is positive, the public view to convert."""
     decision: Decision
-    view: Optional[PublicStructure] = None
+    view: Optional[PublicModel] = None
 
 
 class RuleEngine:
-    """Applies the effective rules to structures."""
+    """Applies the effective rules to entities of any type."""
 
     def __init__(self, rules: RuleSet):
         self._rules = rules
 
-    def evaluate(self, structure: StructureSource, context: EvaluationContext) -> Decision:
+    def evaluate(self, entity: EntityIdentity, context: EvaluationContext) -> Decision:
         """
-        Decide whether a structure is published
+        Decide whether an entity is published
 
-        :param structure: the structure
+        :param entity: the entity
         :param context: current date and publication state of the other entities
         :return: the decision
         """
-        return self._decide(structure, context).decision
+        return self._decide(entity, context).decision
 
-    def publish(self, structure: StructureSource, context: EvaluationContext) -> Publication:
+    def publish(self, entity: EntityIdentity, context: EvaluationContext) -> Publication:
         """
-        Decide whether a structure is published and prepare what will be converted
+        Decide whether an entity is published and prepare what will be converted
 
-        :param structure: the structure
+        :param entity: the entity
         :param context: current date and publication state of the other entities
-        :return: the decision, with the public view if the structure is published
+        :return: the decision, with the public view if the entity is published
         """
-        publication = self._decide(structure, context)
+        publication = self._decide(entity, context)
         if publication.view is None:
             return publication
         return Publication(
-            publication.decision, self._prune_links(structure, publication.view, context)
+            publication.decision, _prune_links(entity, publication.view, context)
         )
 
-    def _decide(self, structure: StructureSource, context: EvaluationContext) -> Publication:
-        refusal = self._check_core(structure)
-        if refusal is None and not structure.external:
-            refusal = self._check_conditions(structure, context)
+    def _decide(self, entity: EntityIdentity, context: EvaluationContext) -> Publication:
+        entity_type = type_of(entity)
+        if entity_type is None:
+            return Publication(Decision(False, EXTERNAL))
+        refusal = self._check_core(entity_type, entity)
+        if refusal is None and not entity_type.shared:
+            refusal = self._check_conditions(entity_type, entity, context)
         if refusal is not None:
             return Publication(refusal)
         try:
-            view = self._build_view(structure)
+            view = self._build_view(entity_type, entity)
         except Exception as error:  # pylint: disable=broad-exception-caught
             return Publication(Decision(False, INVALID_VIEW, _describe(error)))
         return Publication(Decision(True), view)
 
-    def _check_core(self, structure: StructureSource) -> Optional[Decision]:
-        if structure.external:
-            has_rule = self._rules.view(EXTERNAL_STRUCTURE) is not None
+    def _check_core(
+            self, entity_type: EntityType, entity: EntityIdentity
+    ) -> Optional[Decision]:
+        if entity_type.shared:
+            has_rule = self._rules.view(entity_type.name) is not None
         else:
-            has_rule = bool(self._rules.conditions(STRUCTURE))
+            has_rule = bool(self._rules.conditions(entity_type.name))
         if not has_rule:
             return Decision(False, NO_RULE)
-        if structure_ref(structure) is None:
+        if entity_type.ref(entity) is None:
             return Decision(False, NO_PUBLIC_ID)
         return None
 
     def _check_conditions(
-            self, structure: StructureSource, context: EvaluationContext
+            self, entity_type: EntityType, entity: EntityIdentity, context: EvaluationContext
     ) -> Optional[Decision]:
-        for rule in self._rules.conditions(STRUCTURE):
+        for rule in self._rules.conditions(entity_type.name):
             try:
-                passed = rule.check(structure, context)
+                passed = rule.check(entity, context)
                 if not isinstance(passed, bool):
                     raise ContractError(f"the condition returned {type(passed).__name__}, not bool")
             except Exception as error:  # pylint: disable=broad-exception-caught
@@ -108,36 +114,41 @@ class RuleEngine:
                 return Decision(False, rule.identifier)
         return None
 
-    def _build_view(self, structure: StructureSource) -> PublicStructure:
-        build = self._rules.view(EXTERNAL_STRUCTURE if structure.external else STRUCTURE)
+    def _build_view(self, entity_type: EntityType, entity: EntityIdentity) -> PublicModel:
+        build, model = self._rules.view(entity_type.name), entity_type.public_model
         if build is None:
             raise ContractError("no public view is registered")
-        view = build(structure)
-        if not isinstance(view, PublicStructure):
-            raise ContractError(f"the view returned {type(view).__name__}, not PublicStructure")
+        view = build(entity)
+        if not isinstance(view, model):
+            raise ContractError(f"the view returned {type(view).__name__}, not {model.__name__}")
         # model_copy and model_construct skip validation: do it again on plain data
-        view = PublicStructure.model_validate(view.model_dump(warnings=False))
-        if view.ref != structure_ref(structure):
-            raise ContractError("the view designates another structure")
+        view = model.model_validate(view.model_dump(warnings=False))
+        if view.ref != entity_type.ref(entity):
+            raise ContractError("the view designates another entity")
         return view
 
-    def _prune_links(
-            self, structure: StructureSource, view: PublicStructure, context: EvaluationContext
-    ) -> PublicStructure:
-        """Keep only the links to published structures that the source holds."""
-        targets = [link.target for link in (*structure.part_of, *structure.member_of)]
-        allowed = {
-            structure_ref(target) for target in targets if self._is_published(target, context)
-        }
-        return view.model_copy(update={
-            "part_of": tuple(link for link in view.part_of if link.target in allowed),
-            "member_of": tuple(link for link in view.member_of if link.target in allowed),
-        })
 
-    def _is_published(self, target: StructureIdentity, context: EvaluationContext) -> bool:
-        # No condition applies to an external structure, but its view may be missing or invalid
-        entity_type = EXTERNAL_STRUCTURE if target.external else STRUCTURE
-        return context.is_published(entity_type, target.uid) is True
+def _prune_links(
+        entity: EntityIdentity, view: PublicModel, context: EvaluationContext
+) -> PublicModel:
+    """Keep only the links to published entities that the source holds, with their nature."""
+    kept = {}
+    for name in type_of(entity).links:
+        allowed = {
+            type_of(target).ref(target) for target in targets(entity, name)
+            if _is_published(target, context)
+        }
+        kept[name] = tuple(link for link in getattr(view, name) if link.target in allowed)
+    return view.model_copy(update=kept)
+
+
+def _is_published(target: EntityIdentity, context: EvaluationContext) -> bool:
+    # No condition applies to a shared object, but its view may be missing or invalid
+    target_type = type_of(target)
+    return (
+        target_type is not None
+        and context.is_published(target_type.name, target.uid) is True
+    )
 
 
 def _describe(error: Exception) -> str:

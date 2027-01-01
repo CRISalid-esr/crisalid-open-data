@@ -7,14 +7,10 @@ field, and accept no `local` identifier.
 from datetime import date
 from enum import Enum
 from typing import Optional, Tuple
-from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field
 
-
-class PublicModel(BaseModel):
-    """Base of the public models: read-only, and closed to any undeclared field."""
-    model_config = ConfigDict(frozen=True, extra="forbid")
+from app.models.public.base import PublicLiteral, PublicModel, RefToStructure
 
 
 class PublicIdentifierType(str, Enum):
@@ -66,44 +62,6 @@ class NationalStructureType(str, Enum):
     THEME = "THEME"
 
 
-class StructureScope(str, Enum):
-    """Whose structure it is, which fixes the identifier used in its IRI."""
-    INTERNAL = "structure"
-    EXTERNAL = "external-structure"
-
-
-class StructureRef(PublicModel):
-    """
-    Designates a structure by the one identifier that its scope allows in IRIs: the
-    `public_id` of an internal structure, the `uid` of an external one.
-    """
-    scope: StructureScope
-    identifier: str = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def _check_identifier(self):
-        if self.scope is StructureScope.INTERNAL and not _is_public_id(self.identifier):
-            # The message must not repeat the value, which may be a local identifier
-            raise ValueError("an internal structure is designated by its public_id, a UUID")
-        if self.identifier in (".", ".."):
-            raise ValueError("the identifier cannot be a path segment of an IRI")
-        return self
-
-
-def _is_public_id(value: str) -> bool:
-    """Tell whether a value has the form of a public_id: a UUID in canonical form."""
-    try:
-        return str(UUID(value)) == value
-    except ValueError:
-        return False
-
-
-class PublicLiteral(PublicModel):
-    """A text with its language, as given by the source."""
-    value: str
-    language: Optional[str] = None
-
-
 class PublicIdentifier(PublicModel):
     """An identifier of a type that may be published."""
     type: PublicIdentifierType
@@ -112,14 +70,14 @@ class PublicIdentifier(PublicModel):
 
 class PublicInclusion(PublicModel):
     """The inclusion of the structure in another."""
-    target: StructureRef
+    target: RefToStructure
     start_date: Optional[date] = None
     end_date: Optional[date] = None
 
 
 class PublicMembership(PublicModel):
     """The membership of the structure in another, or its supervision by another."""
-    target: StructureRef
+    target: RefToStructure
     position: Optional[str] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None
@@ -127,7 +85,7 @@ class PublicMembership(PublicModel):
 
 class PublicStructure(PublicModel):
     """The public view of a structure, the only input of conversion."""
-    ref: StructureRef
+    ref: RefToStructure
     kind: Optional[StructureKind] = None
     national_type: Optional[NationalStructureType] = None
     names: Tuple[PublicLiteral, ...] = ()

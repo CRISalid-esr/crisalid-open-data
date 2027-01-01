@@ -1,9 +1,10 @@
 import pytest
 
-from app.models.public.structure import StructureRef
+from app.models.public.base import EntityRef
 from app.rules.context import EvaluationContext
 from app.rules.engine import INVALID_VIEW, NO_PUBLIC_ID, NO_RULE, Decision
-from app.rules.registry import EXTERNAL_STRUCTURE, RESERVED_PREFIX
+from app.rules.entity_types import EXTERNAL_STRUCTURE
+from app.rules.registry import RESERVED_PREFIX
 from tests.helpers import (
     EXTERNAL, PARENT, PARENT_PUBLIC_ID, TODAY, context, engine, structure
 )
@@ -96,7 +97,7 @@ def test_link_to_an_external_structure_whose_view_fails_is_pruned():
     publication = rule_engine.publish(unit, evaluation)
     assert publication.decision.published
     assert [link.target for link in publication.view.member_of] == [
-        StructureRef(scope="structure", identifier=PARENT_PUBLIC_ID)
+        EntityRef(kind="structure", identifier=PARENT_PUBLIC_ID)
     ]
 
 
@@ -105,3 +106,9 @@ def test_custom_view_cannot_keep_a_forbidden_link(published, expected):
     unit = structure(part_of=[{"target": PARENT}])
     view = engine("forged_links").publish(unit, context(published)).view
     assert [link.target.identifier for link in view.part_of] == expected
+
+
+def test_custom_view_may_present_an_inclusion_as_a_membership():
+    view = engine("moving_links").publish(structure(part_of=[{"target": PARENT}]), context()).view
+    assert view.part_of == ()
+    assert [link.target.identifier for link in view.member_of] == [PARENT_PUBLIC_ID]

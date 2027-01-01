@@ -1,15 +1,17 @@
 """
-Impact of a change: which internal structures point to another one, and must be synced
-again when it enters or leaves publication.
+Impact of a change: which entities point to another one, and must be synced again when it
+enters or leaves publication.
 
-An external structure has no sync of its own. When one points to the changed structure, the
-structures that point to it are looked for in its place.
+A shared object has no sync of its own. When one points to the changed entity, the entities
+that point to it are looked for in its place.
 """
 from dataclasses import dataclass, field
-from typing import Dict, Set, Tuple
+from typing import Dict, Mapping, Set, Tuple
 
 from app.mapping.iris import InvalidIriError, PublicIris
-from app.models.public.structure import StructureScope
+from app.models.keys import EntityKey
+from app.models.public.base import EntityRef
+from app.rules.entity_types import ENTITY_TYPES, type_of
 from app.source.base import SourceError, SourceUnavailableError, StructuresSource
 from app.store.base import RdfStore
 
@@ -17,27 +19,32 @@ from app.store.base import RdfStore
 @dataclass(frozen=True)
 class Neighbours:
     """
-    The `uid`s of the internal structures found. `failures` gives those that could not be
-    identified: the reason, by IRI.
+    The entities found. `failures` gives those that could not be identified: the reason, by
+    type and IRI.
     """
-    uids: Tuple[str, ...] = ()
-    failures: Dict[str, str] = field(default_factory=dict)
+    entities: Tuple[EntityKey, ...] = ()
+    failures: Dict[EntityKey, str] = field(default_factory=dict)
 
 
-async def neighbours_in_source(source: StructuresSource, uid: str) -> Neighbours:
+async def neighbours_in_source(
+        sources: Mapping[str, StructuresSource], entity_type: str, uid: str
+) -> Neighbours:
     """
-    Find the structures that point to one that exists
+    Find the entities that point to one that exists, among those of the same source
 
-    :param source: the source
-    :param uid: `uid` of the structure
+    :param sources: the sources, by entity type
+    :param entity_type: type of the entity
+    :param uid: its `uid`
     :raises SourceError: if the source cannot be read
     """
-    found: Dict[str, None] = {}  # in order
+    source = sources[ENTITY_TYPES[entity_type].source]
+    found: Dict[EntityKey, None] = {}  # in order
     pending, seen = [uid], {uid}
     while pending:
         for referrer in await source.find_referrers(pending.pop()):
-            if not referrer.external:
-                found[referrer.uid] = None
+            referrer_type = type_of(referrer)
+            if not referrer_type.shared:
+                found[EntityKey(referrer_type.name, referrer.uid)] = None
             elif referrer.uid not in seen:
                 seen.add(referrer.uid)
                 pending.append(referrer.uid)
@@ -45,36 +52,43 @@ async def neighbours_in_source(source: StructuresSource, uid: str) -> Neighbours
 
 
 async def neighbours_in_store(
-        source: StructuresSource, store: RdfStore, iris: PublicIris, iri: str
+        sources: Mapping[str, StructuresSource], store: RdfStore, iris: PublicIris, iri: str
 ) -> Neighbours:
     """
-    Find the structures whose graphs mention one that is not in the source any more. Those
-    that are not there either are left out: they cannot be synced.
+    Find the entities whose graphs mention one that is not in the source any more. Those
+    that are not there either are left out, as are those of a type without a source: they
+    cannot be synced.
 
-    :param source: the source, which gives the `uid`s
+    :param sources: the sources by entity type, which give the `uid`s
     :param store: the store
     :param iris: reads the addresses back
-    :param iri: address of the missing structure
+    :param iri: address of the missing entity
     :raises SourceUnavailableError: if the source is lost
     :raises StoreError: if the store cannot be read
     """
-    uids, failures = [], {}
-    for graph, public_id in sorted((await _internal_graphs(store, iris, iri)).items()):
+    entities, failures = [], {}
+    graphs = await _entity_graphs(store, iris, iri)
+    for graph in sorted(graphs):
+        entity_type = graphs[graph].kind.value
+        if entity_type not in sources:
+            continue
         try:
-            uid = await source.find_uid(public_id)
+            uid = await sources[entity_type].find_uid(graphs[graph].identifier)
         except SourceUnavailableError:
             raise
         except SourceError as error:
-            failures[graph] = str(error)
+            failures[EntityKey(entity_type, graph)] = str(error)
             continue
         if uid is not None:
-            uids.append(uid)
-    return Neighbours(tuple(uids), failures)
+            entities.append(EntityKey(entity_type, uid))
+    return Neighbours(tuple(entities), failures)
 
 
-async def _internal_graphs(store: RdfStore, iris: PublicIris, iri: str) -> Dict[str, str]:
-    """Find the graphs of internal structures that lead to an IRI: `public_id`s by IRI."""
-    found: Dict[str, str] = {}
+async def _entity_graphs(
+        store: RdfStore, iris: PublicIris, iri: str
+) -> Dict[str, EntityRef]:
+    """Find the graphs that lead to an IRI, directly or through shared objects, by IRI."""
+    found: Dict[str, EntityRef] = {}
     pending: Set[str] = {iri}
     seen: Set[str] = set()
     while pending:
@@ -85,8 +99,8 @@ async def _internal_graphs(store: RdfStore, iris: PublicIris, iri: str) -> Dict[
                 ref = iris.parse(graph)
             except InvalidIriError:
                 continue  # not a graph of this service: left to the full pass
-            if ref.scope is StructureScope.INTERNAL:
-                found[graph] = ref.identifier
+            if not ENTITY_TYPES[ref.kind.value].shared:
+                found[graph] = ref
             elif graph not in seen:
                 pending.add(graph)
     return found

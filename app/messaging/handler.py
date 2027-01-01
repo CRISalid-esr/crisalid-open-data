@@ -1,5 +1,5 @@
 """
-Handling of one signal: the structure it names, then those that point to it.
+Handling of one signal: the entity it names, then those that point to it.
 """
 import asyncio
 from typing import Awaitable, Callable
@@ -8,8 +8,8 @@ from loguru import logger
 
 from app.impact import Neighbours, neighbours_in_source, neighbours_in_store
 from app.messaging.signals import Action, InvalidMessageError, Signal
+from app.models.keys import EntityKey
 from app.pipeline import Change, InvalidPublicIdError, Pipeline
-from app.rules.registry import STRUCTURE
 from app.source.base import SourceError, SourceUnavailableError
 from app.store.base import StoreError, StoreUnavailableError
 
@@ -20,7 +20,7 @@ _UNAVAILABLE = (SourceUnavailableError, StoreUnavailableError)
 
 
 class NeighboursError(Exception):
-    """Some of the structures to sync again could not be. Each was logged on its own."""
+    """Some of the entities to sync again could not be. Each was logged on its own."""
 
 
 # Errors of this service, whose messages hold no data
@@ -42,7 +42,7 @@ class SignalHandler:
             sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
         """
-        :param pipeline: the sync of one structure
+        :param pipeline: the sync of one entity
         :param sleep: waits for a number of seconds
         """
         self._pipeline = pipeline
@@ -59,7 +59,7 @@ class SignalHandler:
         if signal.action is Action.UNCHANGED:
             return
         # A sync only reports a change once. After an interruption, what had changed is not
-        # known any more, so all the structures around are synced.
+        # known any more, so all the entities around are synced.
         interrupted = redelivered
         delay = _FIRST_DELAY_SECONDS
         while True:
@@ -67,58 +67,59 @@ class SignalHandler:
                 await self._attempt(signal, interrupted)
                 return
             except _UNAVAILABLE as error:
-                logger.bind(entity_type=STRUCTURE, uid=signal.uid, retry_in=delay).error(
-                    "Service unavailable: {}", error
-                )
+                logger.bind(
+                    entity_type=signal.entity_type, uid=signal.uid, retry_in=delay
+                ).error("Service unavailable: {}", error)
             await self._sleep(delay)
             delay = min(2 * delay, _LONGEST_DELAY_SECONDS)
             interrupted = True
 
     async def _attempt(self, signal: Signal, interrupted: bool) -> None:
-        neighbours = await self._sync(signal.uid, interrupted, signal.public_id)
+        named = EntityKey(signal.entity_type, signal.uid)
+        neighbours = await self._sync(named, interrupted, signal.public_id)
         failed = _log_failures(neighbours)
-        done = {signal.uid}
-        pending = list(neighbours.uids)
+        done = {named}
+        pending = list(neighbours.entities)
         while pending:
-            uid = pending.pop(0)
-            if uid in done:
+            key = pending.pop(0)
+            if key in done:
                 continue
-            done.add(uid)
+            done.add(key)
             try:
-                neighbours = await self._sync(uid, interrupted)
+                neighbours = await self._sync(key, interrupted)
             except _UNAVAILABLE:
                 raise
             except Exception as error:  # pylint: disable=broad-exception-caught
-                neighbours = Neighbours(failures={uid: failure_reason(error)})
+                neighbours = Neighbours(failures={key: failure_reason(error)})
             failed += _log_failures(neighbours)
-            pending += neighbours.uids
+            pending += neighbours.entities
         if failed:
-            raise NeighboursError(f"{failed} structures pointing to it could not be synced")
+            raise NeighboursError(f"{failed} entities pointing to it could not be synced")
 
     async def _sync(
-            self, uid: str, interrupted: bool, public_id: str | None = None
+            self, key: EntityKey, interrupted: bool, public_id: str | None = None
     ) -> Neighbours:
         """
-        Sync a structure, or remove its graph if it does not exist any more
+        Sync an entity, or remove its graph if it does not exist any more
 
-        :return: the structures to sync as a result
+        :return: the entities to sync as a result
         """
         pipeline = self._pipeline
-        change = (await pipeline.sync(uid)).change
+        change = (await pipeline.sync(*key)).change
         if change is Change.MISSING:
             if public_id is None:
-                return Neighbours()  # never published, or external
-            outcome = await pipeline.remove(uid, public_id)
+                return Neighbours()  # never published, or shared
+            outcome = await pipeline.remove(*key, public_id)
             # Even without a graph: an interrupted attempt may have left links to it
             return await neighbours_in_store(
-                pipeline.source, pipeline.store, pipeline.iris, outcome.iri
+                pipeline.sources, pipeline.store, pipeline.iris, outcome.iri
             )
         if change is Change.UNCHANGED and not interrupted:
             return Neighbours()
-        return await neighbours_in_source(pipeline.source, uid)
+        return await neighbours_in_source(pipeline.sources, *key)
 
 
 def _log_failures(neighbours: Neighbours) -> int:
-    for name, reason in neighbours.failures.items():
-        logger.bind(entity_type=STRUCTURE, uid=name).error("Sync failed: {}", reason)
+    for (entity_type, name), reason in neighbours.failures.items():
+        logger.bind(entity_type=entity_type, uid=name).error("Sync failed: {}", reason)
     return len(neighbours.failures)

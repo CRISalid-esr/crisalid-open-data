@@ -119,7 +119,7 @@ async def process(message: AbstractIncomingMessage, handler: SignalHandler) -> N
     handled = False
     try:
         signal = decode(message.routing_key, message.body)
-        log = log.bind(uid=signal.uid)
+        log = log.bind(entity_type=signal.entity_type, uid=signal.uid)
         await handler.handle(signal, bool(message.redelivered))
         handled = True
     except Exception as error:  # pylint: disable=broad-exception-caught

@@ -49,14 +49,14 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 - A document absorbed by a merge is not deleted in IKG: it stays in the graph with `to_be_deleted = true` and a `TO_BE_MERGED_INTO` edge to the surviving document. IKG sends a `deleted` event for it, since it has no source record left.
 - External persons (`external: True`) carry no membership or employment. Their affiliations appear only on contributions, as affiliation statements: `(:Contribution)-[:HAS_AFFILIATION_STATEMENT]->(:AuthorityOrganization)`.
 - External persons are not stable: IKG can merge two of them at any time, which deletes one and moves its contributions, with no event for the other documents concerned. They may have no identifier of their own; identifiers are also found on the source persons they are recorded by (`recorded_by` in GraphQL).
-- IKG sends a person `updated` event only when the identifiers of the person change. A change of memberships or employments alone is saved, but signalled as `unchanged`. This is to be fixed in IKG (see section 8).
+- IKG sends a person `updated` event whenever the stored person changes: names, identifiers, memberships, employments with their position. It sends `unchanged` otherwise, even if the received data differs from what is stored. This is the case of the dates of memberships and employments: IKG receives them but does not store them yet, although the GraphQL schema has them.
 - For later versions: in the source graph, parts, project contributions, fundings and applications belong to one top-level project and are rewritten or deleted with it.
 
 ## 5. Decisions already made
 
 1. **The message is only a signal.** State is always re-read from GraphQL: a document event holds nothing beyond uid, identifiers and titles, so events cannot be converted directly.
 2. **One named graph per entity, replaced as a whole.** On each signal, all triples of the entity are recomputed and its graph is overwritten. No diff is ever computed. This only holds if every triple belongs to exactly one entity graph (see 3).
-3. **Every dependent object is attached to exactly one entity and written once, in that entity's graph**: contributions in the document graph; memberships, employments and responsibilities in the person graph; parent links in the child structure graph. No inverse triples. Entity types added later follow the same rule.
+3. **Every dependent object is attached to exactly one entity and written once, in that entity's graph**: contributions in the document graph; memberships, employments and responsibilities in the person graph; parent links in the child structure graph. No inverse triples. Entity types added later follow the same rule. The owner of a link is the entity whose sync reads the link again and whose events signal its changes: memberships and employments follow person events, contributions follow document events. A responsibility triggers both a person and a structure event: it is attached to the person by convention.
 4. **Shared objects get a named graph of their own.** Objects referred to by several entities and with no event of their own (journals, concepts, external organisations, responsibility positions) cannot be attached to a single entity. Each has its own graph, rewritten by the sync of any entity that refers to it, and removed by the full pass once nothing refers to it. A shared object is published when a published entity refers to it, through a public view like any other.
 5. **When an entity enters or leaves publication**, every entity pointing to it is re-synced as a whole. If the entity still exists, neighbours come from GraphQL; if it was deleted, from the store (graphs mentioning its IRI). A shared object has no sync of its own: when one points to the entity, the entities that point to it are synced instead.
 6. **Rules are Python code**: one function per condition, each with a stable identifier and a description. An entity is published only if all conditions for its type pass.
@@ -70,12 +70,16 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 14. **A contributor who is not published is described inside the document's graph.** A contribution points to the IRI of its contributor when that person is published. Otherwise the contributor is a blank node in the document's graph, with a name and public identifiers only (ORCID, IdRef, IdHAL). This applies to every external person, who never has an IRI or a named graph, and to internal persons excluded by the rules. The list of authors is therefore always complete. An institution that must hide a contributor replaces the public view of documents.
 15. **Default publication rules.**
     - Structures: every internal structure of a known kind is published. A kind added later in IKG is not published until it is added to the rule.
-    - People: an internal person is published if they are in a research unit **or** have at least one document. This is a single condition, since all the conditions of a type must pass.
+    - People (`PERS-01`): an internal person is published if they have at least one document, **or** if they belong to a published research unit and to no doctoral school. This is a single condition, since all the conditions of a type must pass. Documents are those of the source graph, without the duplicates awaiting removal, and not the published ones, which would make people and documents depend on each other. A doctoral school counts whether it is published or not. Dates are ignored.
 16. **A person's membership of a structure is a CERIF `Membership`.** The CERIF documentation restricts the target of a `Membership` to a `Group`, which excludes organisation units. We consider this a mistake, to be reported to euroCRIS; the restriction is not expressed in the RDF of CERIF-Core. The membership of a structure in another (supervision) is also a `Membership`, with the supervision type as the code of its position.
 17. **External structures have an address of their own.** They are shared objects, published only when a published entity refers to them: typically the other supervising bodies of research units. Unlike external persons, they are stable, and their `uid` comes from public identifiers (UAI, ROR). Their IRI uses a kind of its own, `external-structure`, so that it can be read back without guessing.
 18. **Inclusion of a structure in another is `isPartOf`, without dates**, since this CERIF property cannot carry any. An inclusion that has an end date is not published.
 19. **One exception to CERIF: `dcterms:type` for the type of a structure.** CERIF has no term to tell a research unit from a team. The values are IRIs, in two lists: the kind of structure and the national type, such as `https://crisalid.org/ns/national-structure-type/UFR`. The namespace `https://crisalid.org/ns/` is shared by all institutions and is not configurable: once published, these IRIs must not change. To be raised with euroCRIS, and replaced if CERIF gains a term.
-20. **Identifiers without a CERIF class** (RNSR, UAI, IdRef, SIREN, SIRET, Scopus) are written as `Local_Agent_Identifier`, with the scheme as a prefix of the value, such as `uai:`. To be raised with euroCRIS.
+20. **Identifiers without a CERIF class** (RNSR, UAI, IdRef, IdHAL, SIREN, SIRET, Scopus) are written as `Local_Agent_Identifier`, with the scheme as a prefix of the value, such as `uai:`. To be raised with euroCRIS.
+21. **What is published about people comes from closed lists.** Identifiers: ORCID, IdRef, IdHAL (`idhals` and `idhali`) and Scopus, never `eppn`, `local` or `oscar`. Positions of employments: the codes known to IKG. By default, those that describe a type of contract or an internship (`CDD`, `CDDA`, `CDDB`, `CDDC`, `Stag`) are left out, which an institution can change. An unknown code is left out and never blocks a person.
+22. **Only organizational responsibilities are published**, from a closed list of codes: `P00`, `P10`, `P50`, `P51`, `P70`, `P71`, `D30`, `D35`, `J60`, `F10`, `J61`, `R00`, `R40`, `H40`. The generic code of a position is what is tested, never its local code. Access-control positions are not in the list.
+23. **A person has one name**: the display name and, if the source gives exactly one structured name, the first and family names. With several structured names, nothing tells which one is current, and a former name must not be published: only the display name is. Name variants are never published, and a person without a usable name is not published.
+24. **A responsibility is a `Responsibility`, used as if CERIF defined it**, with a `Position` (title and code). CERIF-Core has no such class: it is also typed as `Involvement`, which CERIF defines, so that it can be found without knowing ours. To be raised with euroCRIS.
 
 ## 6. Requirements
 
@@ -165,19 +169,20 @@ No diff is ever computed: an entity's triples are always recomputed in full.
 
 ### Named graphs and link ownership
 
-One named graph per entity. A link is written **once**, in the graph of the entity that carries it. **No inverse triples**: the other direction is obtained by query.
+One named graph per entity. A link is written **once**, in the graph of the entity that owns it: the one whose sync reads the link again and whose events signal its changes. Responsibilities, which trigger events of both their ends, are attached to the person by convention. **No inverse triples**: the other direction is obtained by query. After each full pass, a control query checks that the actor of every membership and employment is the entity of the graph that holds it.
 
 | Entity graph | Carries |
 |---|---|
 | Structure | its own properties; its links to parent and supervising structures |
 | Person | its own properties; memberships, employments, responsibilities |
 | Document | its own properties; its contributions, each with its affiliation statements and, if the contributor is not published, a description of the contributor |
+| Later types (projects, equipment, events, awards, editorial activities) | **open**: the owner of their links, such as the ownership of equipment, is chosen when each type is designed |
 
 The first version covers structures, people and documents. The target adds projects, equipment, events, awards, editorial activities: each new entity type gets a row in this table and follows the same rule.
 
 A link is written only if the entity at the other end is published. This is enforced by the core, not left to institution rules.
 
-**Internal and external persons.** The two do not get the same public view. An internal person is described: names, identifiers, memberships, employments, responsibilities. An external person is not an entity of the store: it has no IRI and no graph, is neither listed by the full pass nor synced, and its events are acknowledged and ignored. It appears only as a blank node on its contributions, with its name and public identifiers, and never carries a membership or an employment. An internal person who is not published appears in the same way. If an external person becomes internal and is published, their documents are re-synced like those of any person entering publication. An affiliation statement belongs to the contribution that bears it, so it is written in the document graph; the organisation it cites is a shared object, with a graph of its own.
+**Internal and external persons.** The two do not get the same public view. An internal person is described: name, identifiers, memberships, employments, responsibilities. An external person is not an entity of the store: it has no IRI and no graph, is neither listed by the full pass nor synced, and its events are acknowledged and ignored. It appears only as a blank node on its contributions, with its name and public identifiers, and never carries a membership or an employment. An internal person who is not published appears in the same way. If an external person becomes internal and is published, their documents are re-synced like those of any person entering publication. An affiliation statement belongs to the contribution that bears it, so it is written in the document graph; the organisation it cites is a shared object, with a graph of its own.
 
 Neighbours to re-sync come from GraphQL when the entity still exists, and from the store (`graphs_mentioning(iri)`) when it was deleted. In both cases they are also looked for through external structures. Each is synced once per message at most.
 
@@ -189,6 +194,7 @@ Neighbours to re-sync come from GraphQL when the entity still exists, and from t
 | External structure (kind `external-structure`) | `uid` (built on public identifiers) |
 | Document, authority organisation, responsibility | `uid` (already a random UUID) |
 | Journal, concept | `uid` (derived from public identifiers) |
+| Responsibility position (kind `responsibility-position`) | its code, percent-encoded: `responsibility-position/{code}`. It may hold a local position code, which names a function and not a person or a structure: it is not a local identifier in the sense of section 6 |
 | Contribution, membership, employment, contributor who is not published (every external person included) | none: blank nodes |
 
 The entity type and the identifier can be read back from a graph IRI, which is how a leftover entity graph is checked against the source: a GraphQL query filtered on `public_id` or on `uid`, depending on the type. An IRI that cannot be read back is that of an unknown graph, which the full pass deletes. Blank nodes are safe here because the graph that holds them is always rewritten as a whole.
@@ -298,7 +304,7 @@ Three different things, not to be confused.
 - Rule dependencies go one way only: structures depend on nothing, people on structures, documents on people and structures.
 - Dependencies on other repositories:
   - IKG assigns a `public_id` to every internal person and structure, and the GraphQL API exposes it and allows filtering on it: implemented in both. The deployed Apollo image must include it before the service can run.
-  - Before people: the GraphQL API exposes responsibilities, and IKG sends `updated`, not `unchanged`, when the memberships, employments or names of a person change.
+  - For people: the GraphQL API exposes responsibilities and `has_documents`, and IKG sends `updated` when the memberships, employments or names of a person change: implemented in both.
   - Before documents: the GraphQL API exposes `to_be_deleted`. Without it, a full pass would publish absorbed documents again.
 
 ## 9. Success criteria
@@ -311,10 +317,9 @@ Three different things, not to be confused.
 ## 10. Open questions
 
 - The default conditions for documents, and the overrides of the pilot institution, are still to be defined.
-- An internal person or structure without `public_id` (assignment not yet run in IKG, or a creation path that missed it). Proposed answer: it is not published, by the deny-by-default rule.
 - Which concepts to publish: a concept may have no URI, and CERIF-Core has no subject property for documents.
 - For later versions: project events are not republished on the `graph` exchange. Until IKG broadcasts them, projects could reach the store through the full pass only.
-- Whether document events use `unchanged` correctly, i.e. only when nothing changed. Not verified; for persons, see section 8. Settled for structures: in practice their events are never `unchanged` (see section 4).
+- Whether document events use `unchanged` correctly, i.e. only when nothing changed. Not verified. Settled for persons (see section 4) and for structures: in practice their events are never `unchanged` (see section 4).
 - SHACL shapes: there are none in CERIF-Core nor in CERIF-ScholarlyPublicationsModule. CERIF-InstrumentsModule not checked.
 - Whether to publish a description of the structure types at their addresses under `https://crisalid.org/ns/`, and where to maintain it.
 - The IKG intent on public identifiers says that external structures get no address. It has to be corrected (see decision 17).
@@ -322,15 +327,17 @@ Three different things, not to be confused.
 **Proposed, to be confirmed**
 
 - Syncing a document also re-syncs its internal contributors, including those it no longer lists: a first or last document can change whether a person is published, and sends no person event.
-- "Has at least one document" is tested on the source graph, ignoring documents flagged `to_be_deleted`, and not on published documents, which would make people and documents depend on each other. The research unit of a person must itself be published.
-- Never publish `eppn` or `local` identifiers, nor responsibilities whose position is in the `access_control` category.
 - For a contributor who is not published, drop any identifier type that has several values, since source records may conflict.
-- Responsibilities are expressed as a CERIF `Involvement` with a `Position` (title and code).
 
 **Known limitations**
 
 - Published structures whose parent is not published appear without a parent. They are not attached to a more distant ancestor.
-- People who leave the institution are not handled for now: this is a subject of its own. IKG does not process `deleted` messages about people from the directory, so they stay in the graph, and may stay published with undated memberships.
+- People who leave the institution are not handled for now: this is a subject of its own. IKG does not process `deleted` messages about people from the directory, so they stay in the graph, and may stay published with undated memberships. A correction cannot be told from a departure until IKG stores the history of memberships.
+- Once that history is available, a former doctoral student without documents would stay excluded by an ended membership: `PERS-01` is to be reviewed then.
+- A first or last document changes whether a person is published without any person event. Until documents are synced, only a full pass sees it.
+- When a structure changes kind but not publication, its members are not decided again before the next full pass or an event of their own.
+- The list of position codes is copied from IKG, and has to be completed when IKG adds one.
+- The accepted forms of an ORCID are the ranges assigned today, as CERIF describes them. An identifier of a new range would be left out, with a warning in the logs.
 
 ## 11. First increment
 

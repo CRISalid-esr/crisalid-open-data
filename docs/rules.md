@@ -1,6 +1,6 @@
 # Publication rules
 
-A structure is published only if every condition of the effective list passes. The service ships default conditions, and an institution can override them with a Python module of its own.
+An entity, structure or person, is published only if every condition of the effective list for its type passes. The service ships default conditions, and an institution can override them with a Python module of its own.
 
 ## Settings
 
@@ -14,6 +14,11 @@ A structure is published only if every condition of the effective list passes. T
 | Identifier | Requirement |
 |---|---|
 | `STRUCT-01` | The internal structure is of a known kind (see [structure types](structure-types.md)) |
+| `PERS-01` | The internal person has at least one document, or belongs to a published research unit and to no doctoral school |
+
+`PERS-01` ignores the dates of memberships. A single `DoctoralSchool` label is enough for a structure to count as a doctoral school, whether it is published or not. Documents that are duplicates awaiting removal do not count.
+
+External people are never published as entities, whatever the rules.
 
 External structures go through no condition: they are published because a published structure refers to them. If the public view of an external structure cannot be built, it is not published, and the links to it are left out.
 
@@ -22,7 +27,9 @@ External structures go through no condition: they are published because a publis
 The module defines a `register` function, which receives the registry once the defaults are in place.
 
 ```python
+from app.rules.defaults.people import CONTRACT_CODES, person_view
 from app.rules.defaults.structures import structure_kind, structure_view
+from app.rules.refs import structure_ref
 
 
 def register(registry):
@@ -47,14 +54,43 @@ def register(registry):
     @registry.view("structure")
     def view_without_descriptions(structure):
         return structure_view(structure).model_copy(update={"descriptions": ()})
+
+    # Add a condition for people
+    @registry.condition(
+        "person", "P1-PERS-10",
+        wording="La personne est employée par une structure publiée.",
+    )
+    def has_a_published_employer(person, context):
+        return any(
+            context.is_published(
+                "external-structure" if link.target.external else "structure", link.target.uid
+            )
+            for link in person.employments
+        )
+
+    # Publish the position codes that the default view leaves out
+    @registry.view("person")
+    def view_with_contracts(person):
+        view = person_view(person)
+        contracts = {code.value: code for code in CONTRACT_CODES}
+        # The default view has no link to a structure without a public address
+        sources = [link for link in person.employments if structure_ref(link.target)]
+        return view.model_copy(update={"employments": tuple(
+            link.model_copy(update={
+                "position": link.position or contracts.get(source.position_code)
+            })
+            for link, source in zip(view.employments, sources, strict=True)
+        )})
 ```
 
 To disable a default condition, call `registry.disable("STRUCT-01")`. If no other condition is left for the type, nothing of that type is published any more: to publish every structure, replace the condition with one that returns `True`.
 
 ### Conditions
 
-- A condition receives the structure as read from the graph (`app/models/source/structure.py`) and a context. It must return `True` or `False`: anything else counts as an error, and the structure is not published.
-- `context.today` is the current date, and `context.is_published("structure", uid)` tells whether another internal structure is published (`"external-structure"` for an external one). It only knows the structures that can be reached by following links from the one being decided on; asking about any other is an error, as are conditions that depend on each other in a loop.
+- A condition receives the entity as read from the graph (`app/models/source/structure.py`, `app/models/source/person.py`) and a context. It must return `True` or `False`: anything else counts as an error, and the entity is not published.
+- A person comes with `has_documents`, and with their memberships and employments. The target of each link gives its `uid`, its `public_id`, whether it is external, and its labels (`types`), which `structure_kind` understands.
+- `context.today` is the current date, and `context.is_published("structure", uid)` tells whether another internal structure is published (`"external-structure"` for an external one). It only knows the entities that can be reached by following links from the one being decided on; asking about any other is an error, as are conditions that depend on each other in a loop.
+- Types come in this order: structures, people. A condition may ask about its own type or an earlier one: a condition for people may depend on structures, but one for structures that asks about a person is in error, and the structure is not published.
 - When a structure enters or leaves publication, the structures that point to it are decided again at once, and so on if they change in turn. A condition that asks `context.is_published` about a direct parent is therefore always up to date. One that depends on anything else about another structure, such as its type, its labels or the publication of a more distant ancestor, only takes effect on a change of the structure itself, or at the next full pass.
 - Conditions perform no input or output, and never read the clock themselves.
 - An added identifier looks like `P1-STRUCT-10`. The prefix `CORE-` is reserved.
@@ -62,9 +98,16 @@ To disable a default condition, call `registry.disable("STRUCT-01")`. If no othe
 
 ### Public views
 
-- The view of internal structures is registered for `structure`, that of external ones for `external-structure`.
-- A view returns a `PublicStructure` (`app/models/public/structure.py`), which has no room for local identifiers. If the view is invalid, the structure is not published.
-- A reason not to publish a structure must be a condition, never something hidden in a view: only conditions are listed and named in decisions.
+- The view of internal structures is registered for `structure`, that of external ones for `external-structure`, and that of people for `person`.
+- The view of a structure returns a `PublicStructure` (`app/models/public/structure.py`), that of a person a `PublicPerson` (`app/models/public/person.py`). Neither has room for a `uid` or a local identifier. If the view is invalid, the entity is not published.
+- A reason not to publish an entity must be a condition, never something hidden in a view: only conditions are listed and named in decisions.
+
+The public view of a person holds:
+
+- **a name**, which is required: the display name and, if the source gives exactly one structured name, the first and family names. With several structured names, nothing tells which one is current, so none is published;
+- **identifiers**, of these types only: `orcid`, `idref`, `idhals`, `idhali`, `scopus`. `eppn`, `local` and `oscar` are refused, even from a module;
+- **memberships and employments**, with their dates when they are known. A module cannot present a membership as an employment, nor the reverse;
+- **the code of the position** of an employment, from the closed list `PositionCode`. An unknown code is left out. So are, by default, `CDD`, `CDDA`, `CDDB`, `CDDC` and `Stag`, which describe a type of contract or an internship: the example above shows how to publish them.
 
 ## Errors at startup
 
@@ -75,8 +118,9 @@ Every replaced or disabled default condition is logged when the rules are loaded
 ## What cannot be overridden
 
 - Without a condition, or when a condition fails with an error, nothing is published.
-- An internal structure without a `public_id` is not published.
-- Links to structures that are not published, internal or external, are removed after the view is built, as are links that the source does not hold.
+- An internal structure or person without a `public_id` is not published.
+- An external person is not published, and no rule is read for them.
+- Links to structures that are not published, internal or external, are removed after the view is built, as are links that the source does not hold. For people, this applies to memberships and employments separately.
 - Only a valid public view is converted.
 
 When one of these guarantees is the reason of a refusal, the decision gives a reserved identifier:
@@ -84,5 +128,6 @@ When one of these guarantees is the reason of a refusal, the decision gives a re
 | Identifier | Reason |
 |---|---|
 | `CORE-NO-RULE` | No condition for this type of entity |
+| `CORE-EXTERNAL` | External person |
 | `CORE-NO-PUBLIC-ID` | No valid identifier to build a public address |
 | `CORE-INVALID-VIEW` | The public view could not be built |

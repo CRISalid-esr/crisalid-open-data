@@ -1,9 +1,8 @@
 import re
 
 import pytest
-from rdflib import DCTERMS, RDF, Graph, URIRef
+from rdflib import Graph, URIRef
 
-from app.mapping import cerif
 from app.mapping.iris import PublicIris
 from app.mapping.structures import to_triples
 from app.models.public.structure import (
@@ -21,20 +20,13 @@ from tests.helpers import (
 )
 
 IRIS = PublicIris("https://data.example.org")
-PARENT_REF = {"scope": "structure", "identifier": PARENT_PUBLIC_ID}
+PARENT_REF = {"kind": "structure", "identifier": PARENT_PUBLIC_ID}
 
 
 def convert(**fields) -> Graph:
     """Convert a public view that has only the given fields"""
-    ref = {"scope": "structure", "identifier": PUBLIC_ID}
+    ref = {"kind": "structure", "identifier": PUBLIC_ID}
     return to_triples(PublicStructure.model_validate({"ref": ref} | fields), IRIS)
-
-
-def test_terms_exist_in_the_recorded_commit():
-    lines = (TESTS / "data/cerif_core_terms.txt").read_text(encoding="utf-8").splitlines()
-    assert cerif.CERIF_CORE_COMMIT in lines[0]
-    assert cerif.TERMS
-    assert {str(term).removeprefix(str(cerif.CERIF)) for term in cerif.TERMS} <= set(lines[1:])
 
 
 def test_only_a_public_view_is_converted():
@@ -126,28 +118,6 @@ def test_inclusions(dates, expected):
 ])
 def test_memberships(fields, expected):
     assert_matches(convert(member_of=[{"target": PARENT_REF} | fields]), expected)
-
-
-def test_dcterms_type_is_the_only_property_outside_cerif_and_rdf():
-    graph = convert(
-        kind="team", national_type="TEAM",
-        names=[{"value": "Nom", "language": "fr"}],
-        acronyms=[{"value": "N"}],
-        descriptions=[{"value": "D"}],
-        identifiers=LOCAL_SCHEMES + [
-            {"type": "ror", "value": "0abcdef12"},
-            {"type": "isni", "value": "000000000000000X"},
-            {"type": "wikidata", "value": "Q0"},
-        ],
-        part_of=[{"target": PARENT_REF}],
-        member_of=[{"target": PARENT_REF, "position": "main_supervision",
-                    "start_date": "2020-01-01", "end_date": "2023-12-31"}],
-    )
-    used = set(graph.predicates()) | {
-        rdf_class for rdf_class in graph.objects(None, RDF.type)
-    }
-    # Every declared term is exercised, and nothing else but the two exceptions
-    assert used == cerif.TERMS | {RDF.type, DCTERMS.type}
 
 
 @pytest.mark.parametrize("codes", [StructureKind, NationalStructureType])

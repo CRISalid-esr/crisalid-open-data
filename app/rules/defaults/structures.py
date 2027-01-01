@@ -1,22 +1,25 @@
 """
 Default rule and public views of structures.
 """
-from typing import Dict, Optional
+from typing import Dict, Iterable, Optional, Tuple
 
+from app.models.public.base import PublicLiteral
 from app.models.public.structure import (
     NationalStructureType,
     PublicIdentifier,
     PublicIdentifierType,
     PublicInclusion,
-    PublicLiteral,
     PublicMembership,
     PublicStructure,
     StructureKind,
 )
+from app.models.source.base import SourceLiteral
+from app.models.source.person import LabelledStructure
 from app.models.source.structure import StructureSource
 from app.rules.context import EvaluationContext
+from app.rules.entity_types import EXTERNAL_STRUCTURE, STRUCTURE
 from app.rules.refs import structure_ref
-from app.rules.registry import EXTERNAL_STRUCTURE, STRUCTURE, RuleRegistry
+from app.rules.registry import RuleRegistry
 
 # The general labels (OrganizationUnit, Unit) are left out on purpose: a unit of a new
 # kind stays unpublished until its label is added here.
@@ -39,11 +42,11 @@ _IDENTIFIER_TYPES = {item.value: item for item in PublicIdentifierType} | {
 _NATIONAL_TYPES = {item.value: item for item in NationalStructureType}
 
 
-def structure_kind(structure: StructureSource) -> Optional[StructureKind]:
+def structure_kind(structure: StructureSource | LabelledStructure) -> Optional[StructureKind]:
     """
     Find the kind of a structure from its labels
 
-    :param structure: the structure
+    :param structure: the structure, or the target of a link if its labels are known
     :return: its kind, or None if it has no known kind, or several
     """
     kinds = {KINDS_BY_LABEL[label] for label in structure.types if label in KINDS_BY_LABEL}
@@ -67,9 +70,9 @@ def structure_view(structure: StructureSource) -> PublicStructure:
         ref=structure_ref(structure),
         kind=structure_kind(structure),
         national_type=_NATIONAL_TYPES.get(structure.national_type),
-        names=_literals(structure.long_labels),
-        acronyms=_literals(structure.short_labels),
-        descriptions=_literals(structure.descriptions),
+        names=public_literals(structure.long_labels),
+        acronyms=public_literals(structure.short_labels),
+        descriptions=public_literals(structure.descriptions),
         identifiers=tuple(
             PublicIdentifier(type=_IDENTIFIER_TYPES[item.type], value=item.value)
             for item in structure.identifiers
@@ -93,7 +96,8 @@ def structure_view(structure: StructureSource) -> PublicStructure:
     )
 
 
-def _literals(literals) -> tuple:
+def public_literals(literals: Iterable[SourceLiteral]) -> Tuple[PublicLiteral, ...]:
+    """Copy texts to a public view."""
     return tuple(PublicLiteral(value=item.value, language=item.language) for item in literals)
 
 

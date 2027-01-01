@@ -82,7 +82,7 @@ async def test_lost_connection(logs, content):
 async def test_redelivery_is_passed_on():
     source = FakeSource()
     sync = pipeline(source)
-    await sync.sync(LAB)
+    await sync.sync("structure", LAB)
     await process(FakeMessage(body(uid=LAB)), SignalHandler(sync))
     assert source.referrer_reads == []
     await process(FakeMessage(body(uid=LAB), redelivered=True), SignalHandler(sync))

@@ -7,37 +7,16 @@ Field names are those of the GraphQL API. Nothing here may be published as is: s
 from datetime import date
 from typing import Optional, Tuple
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from app.models.source.base import (
+    EntityIdentity,
+    SourceIdentifier,
+    SourceLiteral,
+    SourceModel,
+)
 
 
-class SourceModel(BaseModel):
-    """Base of the source models: read-only, so that a rule cannot alter its input."""
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-
-class SourceLiteral(SourceModel):
-    """A text with a language, which is not guaranteed to be a valid language tag."""
-    value: str
-    language: Optional[str] = None
-
-
-class SourceIdentifier(SourceModel):
-    """An identifier of any type, local ones included."""
-    type: str
-    value: str
-
-
-class StructureIdentity(SourceModel):
+class StructureIdentity(EntityIdentity):
     """What designates a structure, and all that is read about the target of a link."""
-    uid: str
-    public_id: Optional[str] = None
-    external: bool = False
-
-    @field_validator("external", mode="before")
-    @classmethod
-    def _missing_means_internal(cls, value):
-        """Internal is the cautious reading: internal structures go through the rules."""
-        return False if value is None else value
 
 
 class SourceInclusion(SourceModel):

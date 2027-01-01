@@ -4,7 +4,7 @@ Command line. Options and exit status only: the work is done elsewhere.
 import asyncio
 import signal
 import sys
-from typing import Annotated, Tuple
+from typing import Annotated, Dict, Tuple
 
 import httpx
 import typer
@@ -20,6 +20,7 @@ from app.messaging.listener import ConsumptionProbe, ListenerError, listen as fo
 from app.pipeline import Pipeline
 from app.rebuild import FullPass
 from app.rules.engine import RuleEngine
+from app.rules.entity_types import STRUCTURE
 from app.rules.loader import load_rules
 from app.rules.registry import RulesError, RuleSet
 from app.settings.app_settings import AppSettings
@@ -106,7 +107,7 @@ async def _listen(settings: AppSettings, rules: RuleSet) -> None:
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
             pipeline = Pipeline(
-                _source(client, settings), _store(client, settings),
+                _sources(client, settings), _store(client, settings),
                 RuleEngine(rules), PublicIris(settings.public_base_iri),
             )
             probe = ConsumptionProbe()
@@ -119,10 +120,12 @@ async def _listen(settings: AppSettings, rules: RuleSet) -> None:
     logger.info("Listener stopped")
 
 
-def _source(client: httpx.AsyncClient, settings: AppSettings) -> StructuresSource:
-    return GraphQLStructures(
-        GraphQLClient(client, settings.graphql_url, settings.graphql_api_key)
-    )
+def _sources(
+        client: httpx.AsyncClient, settings: AppSettings
+) -> Dict[str, StructuresSource]:
+    """The sources by entity type: a type without one is neither read nor written."""
+    graphql = GraphQLClient(client, settings.graphql_url, settings.graphql_api_key)
+    return {STRUCTURE: GraphQLStructures(graphql)}
 
 
 def _store(client: httpx.AsyncClient, settings: AppSettings) -> RdfStore:
@@ -133,17 +136,17 @@ async def _rebuild(
         settings: AppSettings, rules: RuleSet, dry_run: bool, triples: bool
 ) -> bool:
     async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
-        source, store = _source(client, settings), _store(client, settings)
+        sources, store = _sources(client, settings), _store(client, settings)
         engine, iris = RuleEngine(rules), PublicIris(settings.public_base_iri)
         if not dry_run:
-            return (await FullPass(Pipeline(source, store, engine, iris)).run()).succeeded
+            return (await FullPass(Pipeline(sources, store, engine, iris)).run()).succeeded
 
         def report(line: str) -> None:
             # As comments, so that the whole output is valid TriG
             print(f"# {' '.join(line.split())}" if triples else line)
 
         store = DryRunStore(store)
-        summary = await FullPass(Pipeline(source, store, engine, iris), report, True).run()
+        summary = await FullPass(Pipeline(sources, store, engine, iris), report, True).run()
         if triples:
             print(store.to_trig())
         for line in summary.lines():

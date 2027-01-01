@@ -7,9 +7,11 @@ from app.store import queries
 from app.store.base import Violation
 from tests.helpers import institution
 from tests.test_store.test_store import BASE, ENCODED, PARENT, UNIT, graph_of
+from tests.test_people_chain import convert_institution
 from tests.test_structure_chain import convert_all
 
 LOCAL_ADDRESS = f"{BASE}/structure/local-SECRET"
+PERSON = f"{BASE}/person/99999999-9999-4999-8999-999999999999"
 
 
 async def check(store, *graphs):
@@ -37,6 +39,12 @@ async def test_graphs_of_the_institution(store):
     assert await check(store, *((str(graph.identifier), graph) for graph in graphs)) == ()
 
 
+async def test_graphs_of_the_institution_and_its_people(store):
+    graphs = (await convert_institution()).values()
+    assert len(graphs) == 10
+    assert await check(store, *((str(graph.identifier), graph) for graph in graphs)) == ()
+
+
 async def test_empty_store(store):
     assert await check(store) == ()
 
@@ -58,6 +66,12 @@ async def test_address_of_an_internal_structure_in_a_link(store):
     )
 
 
+@pytest.mark.parametrize("iri", [f"{BASE}/person/local-SECRET", f"{PERSON}-SECRET"])
+async def test_address_of_a_person(store, iri):
+    assert await check(store, (PERSON, graph_of(PERSON))) == ()
+    assert await check(store, (iri, graph_of(iri))) == (Violation(queries.INTERNAL_ADDRESS, ""),)
+
+
 @pytest.mark.parametrize("suffix", ["/SECRET", "?SECRET", "-SECRET"])
 async def test_address_that_only_starts_with_a_public_id(store, suffix):
     graph = graph_of(UNIT)
@@ -65,13 +79,19 @@ async def test_address_that_only_starts_with_a_public_id(store, suffix):
     assert await check(store, (UNIT, graph)) == (Violation(queries.INTERNAL_ADDRESS, UNIT),)
 
 
-@pytest.mark.parametrize("value", ["SECRET", "local:SECRET", "xrnsr:SECRET", "rnsr", "uai:"])
+@pytest.mark.parametrize("value", [
+    "SECRET", "local:SECRET", "xrnsr:SECRET", "rnsr", "uai:", "eppn:SECRET",
+    "oscar:SECRET", "idhal:SECRET",
+])
 async def test_identifier_of_an_unexpected_type(store, value):
     violations = await check(store, (UNIT, with_identifier(value)))
     assert violations == (Violation(queries.LOCAL_IDENTIFIER, UNIT),)
 
 
-@pytest.mark.parametrize("value", ["rnsr:000000000A", "uai:0000000X", "siren:000000000"])
+@pytest.mark.parametrize("value", [
+    "rnsr:000000000A", "uai:0000000X", "siren:000000000", "idref:00000000X",
+    "idhals:prenom-nom", "idhali:0", "scopus:00000000", "orcid:0",
+])
 async def test_identifier_of_a_public_type(store, value):
     assert await check(store, (UNIT, with_identifier(value))) == ()
 
@@ -84,3 +104,29 @@ async def test_property_outside_the_model(store, predicate):
     graph: Graph = graph_of(UNIT)
     graph.add((URIRef(UNIT), predicate, Literal("SECRET")))
     assert await check(store, (UNIT, graph)) == (Violation(queries.UNKNOWN_PROPERTY, UNIT),)
+
+
+def with_link(iri, rdf_class, *actors):
+    """Build a graph with a link that has the given actors"""
+    graph, node = graph_of(iri), BNode()
+    graph.add((node, RDF.type, rdf_class))
+    graph.add((node, cerif.INVOLVES_ACTOR_IN, URIRef(iri)))
+    for actor in actors:
+        graph.add((node, cerif.HAS_ACTOR, URIRef(actor)))
+    return graph
+
+
+@pytest.mark.parametrize("rdf_class", [cerif.MEMBERSHIP, cerif.EMPLOYMENT])
+@pytest.mark.parametrize("owner", [PERSON, UNIT, ENCODED])
+async def test_owner_of_a_link(store, owner, rdf_class):
+    other = (PARENT, graph_of(PARENT))
+    assert await check(store, other, (owner, with_link(owner, rdf_class, owner))) == ()
+    for actors in [(PARENT,), (), (owner, PARENT)]:
+        violations = await check(store, (owner, with_link(owner, rdf_class, *actors)))
+        assert violations == (Violation(queries.WRONG_OWNER, owner),)
+
+
+async def test_link_in_the_graph_of_another_entity_next_to_a_valid_one(store):
+    graph = with_link(UNIT, cerif.MEMBERSHIP, UNIT) + with_link(UNIT, cerif.MEMBERSHIP, PERSON)
+    violations = await check(store, (PERSON, graph_of(PERSON)), (UNIT, graph))
+    assert violations == (Violation(queries.WRONG_OWNER, UNIT),)

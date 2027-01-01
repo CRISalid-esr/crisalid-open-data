@@ -6,14 +6,10 @@ from app.mapping.iris import (
     national_structure_type_iri,
     structure_type_iri,
 )
-from app.models.public.structure import (
-    NationalStructureType,
-    StructureKind,
-    StructureRef,
-    StructureScope,
-)
-from app.rules.refs import structure_ref
-from tests.helpers import PUBLIC_ID, structure
+from app.models.public.base import EntityKind, EntityRef
+from app.models.public.structure import NationalStructureType, StructureKind
+from app.rules.refs import person_ref, structure_ref
+from tests.helpers import PUBLIC_ID, person, structure
 
 BASE = "https://data.example.org"
 IRIS = PublicIris(BASE)
@@ -21,7 +17,7 @@ IRIS = PublicIris(BASE)
 
 def external(uid):
     """Reference to an external structure"""
-    return StructureRef(scope=StructureScope.EXTERNAL, identifier=uid)
+    return EntityRef(kind=EntityKind.EXTERNAL_STRUCTURE, identifier=uid)
 
 
 def test_internal_structure_uses_its_public_id():
@@ -37,6 +33,18 @@ def test_external_structure_uses_its_uid():
 @pytest.mark.parametrize("public_id", [None, "", "local-SECRET"])
 def test_internal_structure_without_public_id_has_no_reference(public_id):
     assert structure_ref(structure(public_id=public_id)) is None
+
+
+def test_internal_person_uses_their_public_id():
+    assert IRIS.build(person_ref(person())) == f"{BASE}/person/{PUBLIC_ID}"
+
+
+@pytest.mark.parametrize("fields", [
+    {"public_id": None}, {"public_id": ""}, {"public_id": "local-SECRET"},
+    {"external": True}, {"external": True, "public_id": None},
+])
+def test_person_without_a_reference(fields):
+    assert person_ref(person(**fields)) is None
 
 
 def test_trailing_slash_makes_no_difference():
@@ -60,6 +68,7 @@ def test_identifiers_are_percent_encoded():
 
 @pytest.mark.parametrize("ref", [
     structure_ref(structure()),
+    person_ref(person()),
     external("uai-0000000X"),
     external("http://example.org/a b?c=d#é%20"),
 ])
@@ -71,7 +80,9 @@ def test_round_trip(ref):
     f"https://other.example.org/structure/{PUBLIC_ID}",
     f"https://data.example.org.evil.example/structure/{PUBLIC_ID}",
     f"structure/{PUBLIC_ID}",
-    f"{BASE}/person/{PUBLIC_ID}",
+    f"{BASE}/document/{PUBLIC_ID}",
+    f"{BASE}/person/local-SECRET",
+    f"{BASE}/external-person/{PUBLIC_ID}",
     f"{BASE}/structure/local-SECRET",
     f"{BASE}/structure/{PUBLIC_ID}/more",
     f"{BASE}/external-structure/",

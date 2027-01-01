@@ -2,19 +2,22 @@
 SPARQL queries, shared by all the stores.
 """
 import re
-from typing import Dict
+from typing import Dict, List
 
 from rdflib import DCTERMS, RDF, Literal, URIRef
 
 from app.mapping import cerif
-from app.models.public.structure import PublicIdentifierType, StructureScope
+from app.models.public.base import INTERNAL_KINDS
+from app.models.public.person import PublicPersonIdentifierType
+from app.models.public.structure import PublicIdentifierType
 
 LIST_GRAPHS = "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"
 
 DEAD_LINK = "link-without-graph"
-INTERNAL_ADDRESS = "internal-structure-without-public-id"
+INTERNAL_ADDRESS = "internal-entity-without-public-id"
 LOCAL_IDENTIFIER = "identifier-of-unexpected-type"
 UNKNOWN_PROPERTY = "property-outside-model"
+WRONG_OWNER = "link-in-the-graph-of-another-entity"
 
 _PUBLIC_ID = "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 
@@ -39,7 +42,9 @@ def forbidden_data(base_iri: str) -> Dict[str, str]:
     :return: one query per check, by name
     """
     base = _text(f"{base_iri}/")
-    types = "|".join(re.escape(item.value) for item in PublicIdentifierType)
+    types = "|".join(sorted(
+        re.escape(item.value) for item in (*PublicIdentifierType, *PublicPersonIdentifierType)
+    ))
     prefix = _text(f"^({types}):.")
     bad_address = " || ".join(_is_bad_address(name, base_iri) for name in ("?g", "?s", "?o"))
     return {
@@ -62,26 +67,38 @@ def forbidden_data(base_iri: str) -> Dict[str, str]:
               FILTER(!STRSTARTS(STR(?p), {_text(cerif.CERIF)})
                 && !STRSTARTS(STR(?p), {_text(RDF)}) && ?p != {DCTERMS.type.n3()})
             }}""",
+        # The actor of a link is its owner, whose graph holds it
+        WRONG_OWNER: f"""
+            SELECT DISTINCT ?g WHERE {{
+              GRAPH ?g {{
+                ?link a ?class
+                OPTIONAL {{ ?link {cerif.HAS_ACTOR.n3()} ?actor }}
+              }}
+              FILTER(?class IN ({cerif.MEMBERSHIP.n3()}, {cerif.EMPLOYMENT.n3()}))
+              FILTER(!BOUND(?actor) || ?actor != ?g)
+            }}""",
     }
 
 
 def is_forbidden_address(iri: str, base_iri: str) -> bool:
-    """Tell whether an IRI designates an internal structure by something else than a UUID."""
-    prefix = _internal_prefix(base_iri)
-    return iri.startswith(prefix) and not re.search(_PUBLIC_ID, iri.removeprefix(prefix))
+    """Tell whether an IRI designates an internal entity by something else than a UUID."""
+    return any(
+        iri.startswith(prefix) and not re.search(_PUBLIC_ID, iri.removeprefix(prefix))
+        for prefix in _internal_prefixes(base_iri)
+    )
 
 
 def _is_bad_address(variable: str, base_iri: str) -> str:
     """The same test as `is_forbidden_address`, in SPARQL."""
-    prefix = _text(_internal_prefix(base_iri))
-    return (
+    return " || ".join(
         f"(isIRI({variable}) && STRSTARTS(STR({variable}), {prefix})"
         f" && !REGEX(STRAFTER(STR({variable}), {prefix}), {_text(_PUBLIC_ID)}))"
+        for prefix in map(_text, _internal_prefixes(base_iri))
     )
 
 
-def _internal_prefix(base_iri: str) -> str:
-    return f"{base_iri}/{StructureScope.INTERNAL.value}/"
+def _internal_prefixes(base_iri: str) -> List[str]:
+    return sorted(f"{base_iri}/{kind.value}/" for kind in INTERNAL_KINDS)
 
 
 def _text(value: str) -> str:
