@@ -3,15 +3,11 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from app.models.public.structure import (
-    PublicIdentifier,
-    PublicStructure,
-    StructureRef,
-    StructureScope,
-)
+from app.models.public.base import EntityKind, EntityRef
+from app.models.public.structure import PublicIdentifier, PublicStructure
 from tests.helpers import PUBLIC_ID, institution, structure
 
-REF = {"scope": "structure", "identifier": PUBLIC_ID}
+REF = {"kind": "structure", "identifier": PUBLIC_ID}
 
 
 def test_source_fixture_loads():
@@ -41,5 +37,5 @@ def test_uid_and_extra_fields_are_refused(field):
 
 def test_internal_reference_accepts_only_a_public_id():
     with pytest.raises(ValidationError) as error:
-        StructureRef(scope=StructureScope.INTERNAL, identifier="local-SECRET")
+        EntityRef(kind=EntityKind.STRUCTURE, identifier="local-SECRET")
     assert "SECRET" not in error.value.errors(include_input=False)[0]["msg"]

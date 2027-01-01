@@ -1,0 +1,25 @@
+@prefix cerif: <https://w3id.org/cerif2/> .
+@prefix person: <https://w3id.org/cerif2/Person#> .
+@prefix name: <https://w3id.org/cerif2/Person_Name#> .
+@prefix agent: <https://w3id.org/cerif2/Agent#> .
+@prefix activity: <https://w3id.org/cerif2/Activity#> .
+@prefix involvement: <https://w3id.org/cerif2/Involvement#> .
+@prefix position: <https://w3id.org/cerif2/Position#> .
+@prefix range: <https://w3id.org/cerif2/Date_Range#> .
+@prefix orcid: <https://w3id.org/cerif2/ORCID_Identifier#> .
+@prefix local: <https://w3id.org/cerif2/Local_Agent_Identifier#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix p: <https://data.example.org/person/> .
+@prefix s: <https://data.example.org/structure/> .
+@prefix x: <https://data.example.org/external-structure/> .
+
+p:a1111111-1111-4111-8111-111111111111 a cerif:Person ;
+    person:name [ a cerif:Person_Name ; name:displayName "Camille Exemple"@und ;
+        name:firstNames "Camille"@fr ; name:familyNames "Exemple"@fr ] ;
+    agent:hasIdentifier
+        [ a cerif:ORCID_Identifier ; orcid:orcidId "https://orcid.org/0000-0002-1825-0097" ],
+        [ a cerif:Local_Agent_Identifier ; local:localId "idhals:camille-exemple" ] .
+
+[] a cerif:Membership ;
+    activity:hasActor p:a1111111-1111-4111-8111-111111111111 ;
+    involvement:involvesActorIn s:33333333-3333-4333-8333-333333333333 .

@@ -1,5 +1,5 @@
 """
-Decoding of messages. A message is only a signal: it names a structure, and nothing else is
+Decoding of messages. A message is only a signal: it names an entity, and nothing else is
 taken from it.
 """
 import re
@@ -9,6 +9,7 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.models.errors import describe_validation_error
+from app.rules.entity_types import STRUCTURE
 
 
 class InvalidMessageError(Exception):
@@ -16,7 +17,7 @@ class InvalidMessageError(Exception):
 
 
 class Action(str, Enum):
-    """What happened to the structure, according to the message."""
+    """What happened to the entity, according to the message."""
     CREATED = "created"
     UPDATED = "updated"
     DELETED = "deleted"
@@ -27,6 +28,7 @@ class Signal(BaseModel):
     """What is kept of a message."""
     model_config = ConfigDict(frozen=True)
 
+    entity_type: str
     action: Action
     uid: str
     public_id: Optional[str] = None
@@ -67,4 +69,7 @@ def decode(routing_key: Optional[str], body: bytes) -> Signal:
         raise InvalidMessageError(
             f"Invalid message: {describe_validation_error(error)}"
         ) from None
-    return Signal(action=Action(match[1]), uid=fields.uid, public_id=fields.public_id)
+    return Signal(
+        entity_type=STRUCTURE, action=Action(match[1]), uid=fields.uid,
+        public_id=fields.public_id,
+    )

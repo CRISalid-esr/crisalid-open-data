@@ -30,7 +30,7 @@ class Clock:
 
 def updated(uid=LAB, action=Action.UPDATED, public_id=None):
     """Build a signal"""
-    return Signal(action=action, uid=uid, public_id=public_id)
+    return Signal(entity_type="structure", action=action, uid=uid, public_id=public_id)
 
 
 def mentions(sync, iri, target):
@@ -42,7 +42,7 @@ def mentions(sync, iri, target):
 async def test_unchanged_reads_nothing():
     sync = pipeline()
     await SignalHandler(sync).handle(updated(action=Action.UNCHANGED), redelivered=True)
-    assert sync.source.reads == [] and sync.store.writes == []
+    assert sync.sources["structure"].reads == [] and sync.store.writes == []
 
 
 @pytest.mark.parametrize("action", [Action.CREATED, Action.UPDATED, Action.DELETED])
@@ -113,7 +113,7 @@ async def test_chain_of_publications():
     source.change("local-SUBTEAM", part_of=[link(source, TEAM)])
     sync = pipeline(source, "looping")
     for uid in (LAB, TEAM, "local-SUBTEAM"):
-        await sync.sync(uid)
+        await sync.sync("structure", uid)
     assert len(await sync.store.list_graphs()) == 3
     source.change(LAB, **UNPUBLISHED)
     await SignalHandler(sync).handle(updated())
@@ -134,7 +134,7 @@ async def test_decision_unchanged():
     sync = await filled(FakeSource())
     sync.store.writes.clear()
     await SignalHandler(sync).handle(updated())
-    assert sync.source.referrer_reads == []
+    assert sync.sources["structure"].referrer_reads == []
     assert ("replace", TEAM_IRI) not in sync.store.writes
 
 
@@ -196,7 +196,7 @@ async def test_message_redelivered_after_an_interruption():
     source.change(LAB, **UNPUBLISHED)
     sync = await filled(source)
     source.structures[LAB] = FakeSource().structures[LAB]
-    await sync.sync(LAB)  # then the process stops
+    await sync.sync("structure", LAB)  # then the process stops
     await SignalHandler(sync).handle(updated(), redelivered=True)
     assert mentions(sync, TEAM_IRI, LAB_IRI)
 
@@ -210,7 +210,7 @@ async def test_interruption_further_down_the_chain():
     source.change("local-SUBTEAM", part_of=[link(source, TEAM)])
     sync = await filled(source)
     source.change(TEAM, **UNPUBLISHED)
-    await sync.sync(TEAM)
+    await sync.sync("structure", TEAM)
     await SignalHandler(sync).handle(updated(), redelivered=True)
     assert await sync.store.graphs_mentioning(TEAM_IRI) == frozenset()
 

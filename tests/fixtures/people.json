@@ -1,0 +1,22 @@
+[
+  {"uid": "local-SECRET-AUTHOR", "public_id": "a1111111-1111-4111-8111-111111111111", "external": false, "display_name": "Camille Exemple",
+   "names": [{"first_names": [{"language": "fr", "value": "Camille"}], "last_names": [{"language": "fr", "value": "Exemple"}]}],
+   "identifiers": [{"type": "eppn", "value": "SECRET-AUTHOR@example.org"}, {"type": "local", "value": "SECRET-AUTHOR"}, {"type": "oscar", "value": "SECRET-OSCAR"}, {"type": "orcid", "value": "0000-0002-1825-0097"}, {"type": "idhals", "value": "camille-exemple"}],
+   "has_documents": true, "memberships": [{"target": {"uid": "local-SECRET-LAB", "public_id": "55555555-5555-4555-8555-555555555555", "external": false, "types": ["OrganizationUnit", "Unit", "ResearchUnit"]}}, {"target": {"uid": "local-SECRET-ED", "public_id": "33333333-3333-4333-8333-333333333333", "external": false, "types": ["OrganizationUnit", "DoctoralSchool"]}}],
+   "employments": []},
+  {"uid": "local-SECRET-MEMBER", "public_id": "a2222222-2222-4222-8222-222222222222", "external": false, "display_name": "Dominique Exemple",
+   "names": [{"first_names": [{"language": "fr", "value": "Dominique"}], "last_names": [{"language": "fr", "value": "Exemple"}]}, {"first_names": [{"language": "fr", "value": "Dominique"}], "last_names": [{"language": "fr", "value": "SECRET-FORMER"}]}],
+   "identifiers": [{"type": "local", "value": "SECRET-MEMBER"}, {"type": "idref", "value": "00000000X"}],
+   "has_documents": false, "memberships": [{"target": {"uid": "local-SECRET-LAB", "public_id": "55555555-5555-4555-8555-555555555555", "external": false, "types": ["OrganizationUnit", "Unit", "ResearchUnit"]}, "start_date": "2020-01-01"}],
+   "employments": [{"target": {"uid": "local-SECRET-UNIV", "public_id": "11111111-1111-4111-8111-111111111111", "external": false, "types": ["OrganizationUnit", "Institution"]}, "position_code": "MCF"}]},
+  {"uid": "local-SECRET-DOCTORAL", "public_id": "a3333333-3333-4333-8333-333333333333", "external": false, "display_name": "Claude Exemple",
+   "names": [],
+   "identifiers": [{"type": "local", "value": "SECRET-DOCTORAL"}],
+   "has_documents": false, "memberships": [{"target": {"uid": "local-SECRET-LAB", "public_id": "55555555-5555-4555-8555-555555555555", "external": false, "types": ["OrganizationUnit", "Unit", "ResearchUnit"]}}, {"target": {"uid": "local-SECRET-ED", "public_id": "33333333-3333-4333-8333-333333333333", "external": false, "types": ["OrganizationUnit", "DoctoralSchool"]}}],
+   "employments": []},
+  {"uid": "local-SECRET-HOSTED", "public_id": "a4444444-4444-4444-8444-444444444444", "external": false, "display_name": "Alix Exemple",
+   "names": [],
+   "identifiers": [{"type": "eppn", "value": "SECRET-HOSTED@example.org"}],
+   "has_documents": true, "memberships": [],
+   "employments": [{"target": {"uid": "uai-0000000X", "public_id": null, "external": true, "types": ["OrganizationUnit", "Institution"]}, "position_code": "CDD"}]}
+]

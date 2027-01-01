@@ -7,14 +7,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.rules.context import EvaluationContext
-
-STRUCTURE = "structure"
-EXTERNAL_STRUCTURE = "external-structure"
-
-# Shared objects have a public view but no condition: they are published because a
-# published entity refers to them.
-CONDITION_TYPES = frozenset({STRUCTURE})
-VIEW_TYPES = frozenset({STRUCTURE, EXTERNAL_STRUCTURE})
+from app.rules.entity_types import ENTITY_TYPES
 
 RESERVED_PREFIX = "CORE-"
 _DEFAULT_IDENTIFIER = re.compile(r"[A-Z]+-\d{2}")
@@ -112,7 +105,7 @@ class RuleRegistry:
         :param entity_type: type of the entities the view applies to
         """
         def decorator(view: View) -> View:
-            if entity_type not in VIEW_TYPES:
+            if entity_type not in ENTITY_TYPES:
                 raise RulesError(f"Public view of an unknown entity type: {entity_type}")
             if self._defaults_closed:
                 if entity_type in self._overridden_views:
@@ -156,7 +149,7 @@ class RuleRegistry:
     def _register(
             self, entity_type: str, identifier: str, wording: Optional[str], check: Check
     ) -> None:
-        if entity_type not in CONDITION_TYPES:
+        if entity_type not in ENTITY_TYPES or ENTITY_TYPES[entity_type].shared:
             raise RulesError(f"Condition {identifier} is for an unknown entity type: {entity_type}")
         if identifier.startswith(RESERVED_PREFIX):
             raise RulesError(f"Condition {identifier} uses the reserved prefix {RESERVED_PREFIX}")

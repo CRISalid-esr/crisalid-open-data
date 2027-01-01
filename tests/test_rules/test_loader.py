@@ -6,9 +6,10 @@ import pytest
 from loguru import logger
 
 from app.config import get_app_settings
+from app.rules.engine import RuleEngine
 from app.rules.loader import load_rules
 from app.rules.registry import Origin, RulesError
-from tests.helpers import TESTS, context, engine, rules, structure
+from tests.helpers import PARENT, TESTS, TODAY, context, engine, person, rules, structure
 
 
 @pytest.fixture(name="logs")
@@ -27,7 +28,7 @@ def effective(rule_set):
 def test_defaults_apply_without_a_module(logs):
     rule_set = rules()
     assert [(rule.identifier, rule.origin) for rule in rule_set.rules] == [
-        ("STRUCT-01", Origin.DEFAULT)
+        ("STRUCT-01", Origin.DEFAULT), ("PERS-01", Origin.DEFAULT)
     ]
     assert not logs
 
@@ -41,6 +42,7 @@ def test_replace_and_add(logs):
     # The wording of a replaced condition no longer describes it: it is not kept
     assert effective(rule_set) == [
         ("STRUCT-01", "replaced", "Remplacée"),
+        ("PERS-01", "default", rules().rules[1].wording),
         ("P1-STRUCT-10", "added", None),
         ("P1-STRUCT-11", "added", "Ajoutée"),
     ]
@@ -50,7 +52,7 @@ def test_replace_and_add(logs):
 def test_disable(logs):
     rule_set = rules("disabling")
     assert [item[:2] for item in effective(rule_set)] == [
-        ("STRUCT-01", "disabled"), ("P1-STRUCT-10", "added")
+        ("STRUCT-01", "disabled"), ("PERS-01", "default"), ("P1-STRUCT-10", "added")
     ]
     assert [rule.identifier for rule in rule_set.conditions("structure")] == ["P1-STRUCT-10"]
     assert len(logs) == 1 and "STRUCT-01" in logs[0] and "disabled" in logs[0]
@@ -119,6 +121,16 @@ def test_documented_example(monkeypatch):
         get_app_settings().model_copy(update={"rules_module": "documented_example"})
     )
     assert [item[:2] for item in effective(rule_set)] == [
-        ("STRUCT-01", "replaced"), ("P1-STRUCT-10", "added")
+        ("STRUCT-01", "replaced"), ("PERS-01", "default"),
+        ("P1-STRUCT-10", "added"), ("P1-PERS-10", "added"),
     ]
     assert all(rule.wording for rule in rule_set.rules)
+
+    unit = {"target": PARENT | {"types": []}}
+    subject = person(has_documents=True, employments=[
+        {"target": PARENT | {"public_id": None, "types": []}, "position_code": "CDDA"},
+        unit | {"position_code": "CDD"}, unit | {"position_code": "MCF", "end_date": TODAY},
+    ])
+    view = RuleEngine(rule_set).publish(subject, context()).view
+    assert [link.position.value for link in view.employments] == ["CDD", "MCF"]
+    assert not RuleEngine(rule_set).publish(person(has_documents=True), context()).view

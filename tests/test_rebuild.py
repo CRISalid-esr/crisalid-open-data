@@ -17,6 +17,7 @@ from tests.test_store.test_store import graph_of
 ORPHAN_ID = "99999999-9999-4999-8999-999999999999"
 ORPHAN_IRI = f"{BASE}/structure/{ORPHAN_ID}"
 UNKNOWN_IRI = "https://former.example.org/structure/11111111-1111-4111-8111-111111111111"
+PERSON_IRI = f"{BASE}/person/{ORPHAN_ID}"
 OTHER_EXTERNAL_IRI = f"{BASE}/external-structure/ror-2"
 
 
@@ -217,6 +218,38 @@ async def test_graph_written_with_another_base(logs):
     assert warning["graph"] == UNKNOWN_IRI
 
 
+async def test_graph_of_a_type_that_is_not_synced(logs):
+    store = await store_with(PERSON_IRI)
+    summary, lines = await full_pass(store=store)
+    assert summary.succeeded and summary.deleted == 1
+    assert not await store.has_graph(PERSON_IRI)
+    assert f"delete {PERSON_IRI}: not of a type that this service syncs" in lines
+    assert [line["graph"] for line in logs() if line["level"] == "WARNING" and "graph" in line] == [
+        PERSON_IRI
+    ]
+    assert set(summary.entities) == {"structure", "external-structure"}
+
+
+@pytest.mark.parametrize("iri, entity_type", [
+    (UNKNOWN_IRI, "unknown"), (PERSON_IRI, "person"),
+    (OTHER_EXTERNAL_IRI, "external-structure"),
+])
+async def test_refused_deletion_is_counted_for_its_own_type(monkeypatch, iri, entity_type):
+    store = await store_with(iri)
+    delete = store.delete_graph
+
+    async def refuse(target):
+        if target == iri:
+            raise StoreError("refused")
+        await delete(target)
+
+    monkeypatch.setattr(store, "delete_graph", refuse)
+    summary, lines = await full_pass(store=store)
+    assert not summary.succeeded and summary.entities[entity_type].failed == 1
+    assert summary.entities["structure"].failed == 0
+    assert f"fail {entity_type} {iri}: refused" in lines
+
+
 async def test_counts_per_condition(logs):
     source = FakeSource()
     source.change(TEAM, types=["OrganizationUnit"])
@@ -288,7 +321,7 @@ async def test_change_of_base():
     source, store = FakeSource(), MemoryStore()
     await full_pass(source, store)
     sync = pipeline(source, store=store)
-    moved = type(sync)(source, store, engine(), PublicIris("https://new.example.org"), sync.today)
+    moved = type(sync)({"structure": source}, store, engine(), PublicIris("https://new.example.org"), sync.today)
     summary = await FullPass(moved).run()
     assert summary.succeeded and summary.deleted == 7
     assert {iri.split("/")[2] for iri in await store.list_graphs()} == {"new.example.org"}

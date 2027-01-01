@@ -1,0 +1,21 @@
+@prefix cerif: <https://w3id.org/cerif2/> .
+@prefix person: <https://w3id.org/cerif2/Person#> .
+@prefix name: <https://w3id.org/cerif2/Person_Name#> .
+@prefix agent: <https://w3id.org/cerif2/Agent#> .
+@prefix activity: <https://w3id.org/cerif2/Activity#> .
+@prefix involvement: <https://w3id.org/cerif2/Involvement#> .
+@prefix position: <https://w3id.org/cerif2/Position#> .
+@prefix range: <https://w3id.org/cerif2/Date_Range#> .
+@prefix orcid: <https://w3id.org/cerif2/ORCID_Identifier#> .
+@prefix local: <https://w3id.org/cerif2/Local_Agent_Identifier#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix p: <https://data.example.org/person/> .
+@prefix s: <https://data.example.org/structure/> .
+@prefix x: <https://data.example.org/external-structure/> .
+
+p:11111111-1111-4111-8111-111111111111 a cerif:Person ;
+    person:name [ a cerif:Person_Name ; name:displayName "Camille Exemple"@und ] ;
+    agent:hasIdentifier [ a cerif:Local_Agent_Identifier ; local:localId "idref:00000000X" ],
+        [ a cerif:Local_Agent_Identifier ; local:localId "idhals:prenom-nom" ],
+        [ a cerif:Local_Agent_Identifier ; local:localId "idhali:0" ],
+        [ a cerif:Local_Agent_Identifier ; local:localId "scopus:00000000" ] .

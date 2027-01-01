@@ -8,7 +8,7 @@ from typing import Dict, Optional
 import yaml
 from loguru import logger
 
-from app.rules.defaults import structures
+from app.rules.defaults import people, structures
 from app.rules.registry import Origin, RuleRegistry, RulesError, RuleSet
 from app.settings.app_settings import AppSettings
 
@@ -46,7 +46,9 @@ def register_defaults(registry: RuleRegistry) -> None:
 
     :param registry: the registry to fill
     """
-    structures.register(registry, _load_wordings())
+    wordings = _load_wordings()
+    structures.register(registry, wordings)
+    people.register(registry, wordings)
 
 
 def _load_wordings() -> Dict[str, str]:

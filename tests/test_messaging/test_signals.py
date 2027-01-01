@@ -24,7 +24,8 @@ def body(**fields):
 def test_actions_and_modes(action, mode):
     signal = decode(key(action, mode), body())
     assert signal.model_dump() == {
-        "action": Action(action), "uid": "local-1", "public_id": PUBLIC_ID
+        "entity_type": "structure", "action": Action(action), "uid": "local-1",
+        "public_id": PUBLIC_ID,
     }
 
 

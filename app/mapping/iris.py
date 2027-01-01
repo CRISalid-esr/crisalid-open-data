@@ -6,12 +6,8 @@ from urllib.parse import quote, unquote
 
 from pydantic import ValidationError
 
-from app.models.public.structure import (
-    NationalStructureType,
-    StructureKind,
-    StructureRef,
-    StructureScope,
-)
+from app.models.public.base import EntityKind, EntityRef
+from app.models.public.structure import NationalStructureType, StructureKind
 
 # Shared by all institutions, so that the same query works on every endpoint.
 # Published IRIs must never change: this is a constant on purpose, not a setting.
@@ -62,16 +58,16 @@ class PublicIris:
         """Base of the IRIs, without a trailing slash."""
         return self._base
 
-    def build(self, ref: StructureRef) -> str:
+    def build(self, ref: EntityRef) -> str:
         """
-        Build the IRI of a structure, which is also that of its named graph
+        Build the IRI of an entity, which is also that of its named graph
 
-        :param ref: reference to the structure
+        :param ref: reference to the entity
         :return: the IRI
         """
-        return f"{self._base}/{ref.scope.value}/{quote(ref.identifier, safe='')}"
+        return f"{self._base}/{ref.kind.value}/{quote(ref.identifier, safe='')}"
 
-    def parse(self, iri: str) -> StructureRef:
+    def parse(self, iri: str) -> EntityRef:
         """
         Read back an IRI built by this service
 
@@ -80,9 +76,9 @@ class PublicIris:
         :raises InvalidIriError: if the IRI is not one that this service builds
         """
         prefix = f"{self._base}/"
-        scope, _, segment = iri.removeprefix(prefix).partition("/")
+        kind, _, segment = iri.removeprefix(prefix).partition("/")
         try:
-            ref = StructureRef(scope=StructureScope(scope), identifier=unquote(segment))
+            ref = EntityRef(kind=EntityKind(kind), identifier=unquote(segment))
         except (ValidationError, ValueError) as error:
             raise InvalidIriError(f"Not an IRI of this service: {iri}") from error
         # Building it again catches a foreign base, extra segments and other encodings
