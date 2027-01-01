@@ -7,7 +7,7 @@ The service can only be run from a checkout, while the CRISalid stack deploys im
 ## What Changes
 
 - Add a container image that runs `listen` by default, and `rebuild` on request. It runs without root rights and without a writable filesystem.
-- Publish the image as `crisalidesr/crisalid-open-data`: development tags on each push to `dev-main`, version tags on each `v*.*.*` git tag, as the other CRISalid components do.
+- Publish the image as `crisalidesr/crisalid-open-data`: development tags on each push to `dev-main`, version tags on each `v<major>.<minor>.<patch>` git tag, as the other CRISalid components do, except that pre-release tags such as `v1.2.3-rc1` publish nothing.
 - Build the image and try it on each pull request, without publishing it.
 - Add an optional health endpoint to `listen`, on the port given by the new setting `HEALTH_PORT`. It answers that the listener is healthy while it consumes its queue, and unhealthy otherwise. An unreachable source or triple store does not make it unhealthy.
 - Add a small command that asks this endpoint, for container health checks: the image has no `curl`.

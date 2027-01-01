@@ -53,3 +53,28 @@ jobs:
       - name: Lint with Pylint
         run: |
           pylint --rcfile=.pylintrc app/
+
+
+  image:
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: |
+          docker build -t crisalid-open-data:ci .
+
+      - name: Run a command
+        run: |
+          docker run --rm --read-only crisalid-open-data:ci python -m app.cli --help
+
+      # Loads what the help does not, up to the settings
+      - name: Run the listener without settings
+        run: |
+          status=0
+          output=$(docker run --rm --read-only crisalid-open-data:ci) || status=$?
+          echo "$output"
+          test "$status" -eq 1
+          grep -q PUBLIC_BASE_IRI <<< "$output"

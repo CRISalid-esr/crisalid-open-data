@@ -1,10 +1,12 @@
+import asyncio
 import json
 
 import pytest
 from aio_pika.exceptions import ChannelInvalidStateError
 
+from app.messaging import listener
 from app.messaging.handler import SignalHandler
-from app.messaging.listener import process
+from app.messaging.listener import ConsumptionProbe, process
 from tests.fakes import FakeSource
 from tests.test_evaluation import LAB
 from tests.test_messaging.test_signals import body, key
@@ -85,3 +87,40 @@ async def test_redelivery_is_passed_on():
     assert source.referrer_reads == []
     await process(FakeMessage(body(uid=LAB), redelivered=True), SignalHandler(sync))
     assert LAB in source.referrer_reads
+
+
+class FakeChannel:
+    """Stands for both the channel and the one under it"""
+
+    def __init__(self, consumers=(), is_closed=False, error=None, ready=True):
+        self.consumers = {tag: None for tag in consumers}
+        self.is_closed, self.error, self.ready = is_closed, error, ready
+
+    async def get_underlay_channel(self):
+        """Wait while the connection is being restored"""
+        if self.error:
+            raise self.error
+        if not self.ready:
+            await asyncio.Event().wait()
+        return self
+
+
+@pytest.mark.parametrize("channel, expected", [
+    (None, False),
+    (FakeChannel(["tag"]), True),
+    (FakeChannel(), False),
+    (FakeChannel(["tag"], is_closed=True), False),
+    (FakeChannel(["tag"], error=ChannelInvalidStateError("closed")), False),
+])
+async def test_probe(channel, expected):
+    probe = ConsumptionProbe()
+    probe.channel = channel
+    assert await probe.is_consuming() is expected
+
+
+async def test_probe_does_not_wait_for_the_connection(monkeypatch):
+    monkeypatch.setattr(listener, "_PROBE_SECONDS", 0.05)
+    probe = ConsumptionProbe()
+    probe.channel = FakeChannel(["tag"], ready=False)
+    async with asyncio.timeout(1):
+        assert await probe.is_consuming() is False

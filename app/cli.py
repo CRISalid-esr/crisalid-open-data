@@ -12,10 +12,11 @@ from loguru import logger
 from pydantic import ValidationError
 
 from app.config import get_app_settings
+from app.health import HealthPortError, serve_health
 from app.logs import configure_logging
 from app.mapping.iris import PublicIris
 from app.messaging.handler import SignalHandler
-from app.messaging.listener import ListenerError, listen as follow_events
+from app.messaging.listener import ConsumptionProbe, ListenerError, listen as follow_events
 from app.pipeline import Pipeline
 from app.rebuild import FullPass
 from app.rules.engine import RuleEngine
@@ -73,6 +74,9 @@ def listen() -> None:
     except ListenerError as error:
         logger.error("The message broker cannot be used: {}", error)
         raise typer.Exit(1) from error
+    except HealthPortError as error:
+        logger.error("{}", error)
+        raise typer.Exit(1) from error
 
 
 def _configuration() -> Tuple[AppSettings, RuleSet]:
@@ -105,7 +109,9 @@ async def _listen(settings: AppSettings, rules: RuleSet) -> None:
                 _source(client, settings), _store(client, settings),
                 RuleEngine(rules), PublicIris(settings.public_base_iri),
             )
-            await follow_events(settings, SignalHandler(pipeline))
+            probe = ConsumptionProbe()
+            async with serve_health(settings.health_port, probe.is_consuming):
+                await follow_events(settings, SignalHandler(pipeline), probe)
     except (asyncio.CancelledError, Exception):  # pylint: disable=broad-exception-caught
         # Closing the connection may also fail
         if not stopped:

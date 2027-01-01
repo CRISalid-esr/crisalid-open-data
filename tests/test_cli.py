@@ -3,6 +3,7 @@ import json
 import os
 import signal
 import socket
+import time
 
 import pytest
 from rdflib import Dataset
@@ -139,7 +140,7 @@ def test_unreachable_broker(monkeypatch):
 @pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])
 @pytest.mark.parametrize("closing", [None, OSError("closing failed")])
 def test_termination(monkeypatch, number, closing):
-    async def follow(_settings, _handler):
+    async def follow(_settings, _handler, _probe):
         os.kill(os.getpid(), number)
         try:
             await asyncio.Event().wait()
@@ -156,7 +157,7 @@ def test_termination(monkeypatch, number, closing):
 
 @pytest.mark.usefixtures("broker")
 def test_termination_while_the_broker_does_not_answer(monkeypatch):
-    async def follow(_settings, _handler):
+    async def follow(_settings, _handler, _probe):
         os.kill(os.getpid(), signal.SIGTERM)
         try:
             await asyncio.Event().wait()
@@ -175,3 +176,84 @@ def test_rebuild_without_broker_settings(services, monkeypatch):
     for name in BROKER:
         monkeypatch.delenv(name, raising=False)
     assert run().exit_code == 0 and services[1].writes
+
+
+@pytest.fixture(name="port")
+def _port(monkeypatch):
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    monkeypatch.setenv("HEALTH_PORT", str(port))
+    return port
+
+
+@pytest.mark.usefixtures("broker")
+def test_health_port_is_open_before_the_broker_is_reached(monkeypatch, port):
+    answers = []
+
+    async def follow(_settings, _handler, _probe):
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(b"GET /health HTTP/1.1\r\n\r\n")
+        answers.append(await reader.read())
+        writer.close()
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(cli, "follow_events", follow)
+    assert run_listener().exit_code == 0
+    assert answers[0].startswith(b"HTTP/1.1 503 ")
+
+
+@pytest.mark.usefixtures("broker")
+@pytest.mark.parametrize("value", [None, ""])
+def test_no_health_port(monkeypatch, value):
+    monkeypatch.delenv("HEALTH_PORT", raising=False)
+    if value is not None:
+        monkeypatch.setenv("HEALTH_PORT", value)
+
+    async def start_server(*_arguments, **_options):
+        raise AssertionError("a port was opened")
+
+    async def follow(_settings, _handler, _probe):
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(asyncio, "start_server", start_server)
+    monkeypatch.setattr(cli, "follow_events", follow)
+    assert run_listener().exit_code == 0
+
+
+@pytest.mark.usefixtures("broker")
+def test_health_port_already_used(monkeypatch, port):
+    async def follow(_settings, _handler, _probe):
+        raise AssertionError("the broker was reached")
+
+    monkeypatch.setattr(cli, "follow_events", follow)
+    with socket.create_server(("127.0.0.1", port)):
+        result = run_listener()
+    assert result.exit_code == 1
+    [line] = [json.loads(line) for line in result.stdout.splitlines()]
+    assert line["level"] == "ERROR" and f"health port {port}" in line["message"]
+
+
+@pytest.mark.usefixtures("broker")
+def test_termination_with_a_health_request_in_progress(monkeypatch, port):
+    clients = []
+
+    async def follow(_settings, _handler, _probe):
+        clients.append(await asyncio.open_connection("127.0.0.1", port))
+        clients[0][1].write(b"GET /hea")
+        await asyncio.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(cli, "follow_events", follow)
+    start = time.monotonic()
+    assert run_listener().exit_code == 0
+    assert time.monotonic() - start < 1
+
+
+def test_rebuild_ignores_the_health_port(services, port):
+    with socket.create_server(("127.0.0.1", port)):
+        assert run().exit_code == 0
+    assert services[1].writes

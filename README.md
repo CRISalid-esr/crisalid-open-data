@@ -37,6 +37,7 @@ export APP_ENV=DEV
 | `AMQP_HOST` | by `listen` | RabbitMQ broker on which the knowledge graph publishes its events |
 | `AMQP_PORT` | no | Port of the broker (default: `5672`) |
 | `AMQP_USER`, `AMQP_PASSWORD` | by `listen` | Account on the broker, allowed to declare, bind and read the queues below |
+| `HEALTH_PORT` | no | Port on which `listen` answers `GET /health` (default: none, no port is opened; `8080` in the container image) |
 
 ## Development triple store
 
@@ -83,6 +84,70 @@ On a first start, run `listen` first, then `rebuild` while it is running: the qu
 Two durable queues are declared: `crisalid-open-data` and `dlq.crisalid-open-data`. If the listener is stopped for good, delete both, otherwise the first one keeps filling up.
 
 A message that cannot be handled goes to `dlq.crisalid-open-data`, and an error in the logs gives the `uid` and the reason. These messages are there for diagnosis and are never replayed: fix the cause, run `rebuild`, which does the work they stood for, then purge the queue. They hold internal data: do not publish them.
+
+## Container image
+
+The image `crisalidesr/crisalid-open-data` runs `listen` by default. It is configured by the environment variables above, here in a file named `open-data.env`, and works without root rights and with a read-only filesystem.
+
+```bash
+docker run -d --name open-data --read-only --env-file open-data.env crisalidesr/crisalid-open-data:dev
+```
+
+Other commands are given in full. The full pass runs in the container of the listener, or in one of its own, whose exit status is that of the pass:
+
+```bash
+docker exec open-data python -m app.cli rebuild
+docker run --rm --read-only --env-file open-data.env crisalidesr/crisalid-open-data:dev python -m app.cli rebuild
+```
+
+To use a [rules module](docs/rules.md), mount its directory and name the module. Here `rules/my_institution.py`:
+
+```bash
+docker run -d --name open-data --read-only --env-file open-data.env \
+  -v "$PWD/rules:/rules:ro" -e PYTHONPATH=/rules -e RULES_MODULE=my_institution \
+  crisalidesr/crisalid-open-data:dev
+```
+
+### Health check
+
+In the image, `listen` answers `GET /health` on port 8080 (`HEALTH_PORT`): status 200 while it consumes its queue, 503 otherwise. It stays healthy while it waits for the source or the store, since a restart would not help. A broker that hangs without closing the connection is only noticed after about 3 minutes.
+
+Do not publish this port: `python -m app.healthcheck`, run in the container, asks the endpoint and ends with status 0 or 1. The image declares no health check of its own, because `rebuild` has no endpoint. With Docker Compose, add this to the service of the listener:
+
+```yaml
+healthcheck:
+  test: [ "CMD", "python", "-m", "app.healthcheck" ]
+  interval: 30s
+  timeout: 5s
+  retries: 5
+  start_period: 30s
+```
+
+With Kubernetes, add this to its container:
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 5
+```
+
+The endpoint gives the state of the moment, so the number of failures must leave time for a restart of the broker: about two minutes here. Kubernetes restarts an unhealthy listener, which then cannot start until the broker is back: no message is lost, but raise `failureThreshold` if longer outages are expected.
+
+### Published tags
+
+| Tags | Published on |
+|---|---|
+| `dev`, `<major>.<minor>-dev` | each push to `dev-main`; the version is that of `pyproject.toml` |
+| `<major>.<minor>.<patch>`, `<major>.<minor>`, `<major>`, `latest` | each git tag `v<major>.<minor>.<patch>` |
+
+The label `org.opencontainers.image.revision` gives the commit. The dependencies are not pinned: for a stable deployment, use a full version tag, which is built once.
+
+Publishing requires two secrets in the GitHub repository, `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
 
 ## Documentation
 

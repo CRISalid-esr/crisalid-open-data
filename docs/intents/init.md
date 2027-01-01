@@ -13,6 +13,7 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 - Conversion to CERIF.
 - Publication rules: a default set shipped with the service, which each institution can override in whole or in part.
 - Public read-only exposure.
+- The container image of the service, and its publication on Docker Hub.
 - A small `docker/` directory with a Docker Compose file running a triple store, for development only.
 - Entity types of the first version: structures, people, documents, and their links (memberships, employments, responsibilities, contributions).
 - Entity types of the target, not in the first version: projects, equipment, events, awards, editorial activities. The design must leave room for them.
@@ -264,16 +265,22 @@ A failure never causes a deletion. An entity that cannot be read is counted as f
 
 ### Deployment and development environment
 
-Two different things, not to be confused.
+Three different things, not to be confused.
+
+**The container image is built and published from this repository**, as for the other components: one image, which runs the listener by default and the full pass on request. Pull requests build and try it, pushes to `dev-main` publish development tags, and git tags publish versions.
 
 **Deployment lives in the crisalid-deployment repository**, not here. Its `docker/` directory holds the Docker Compose configuration of the whole CRISalid stack: one subdirectory per component (`docker/<component>/<component>.yaml`, with an `.env.sample`), assembled by `docker/docker-compose.yaml` through `include`, each service behind a Compose profile. Room will be made there for this service, as a separate change in that repository:
 
-- a component directory for the service itself, e.g. `docker/crisalid-open-data/` (the listener, and the full pass run on a schedule);
+- a component directory for the service itself, e.g. `docker/crisalid-open-data/` (the listener with its health check, and the full pass run on a schedule);
 - a component directory for the triple store (Oxigraph for the first deployment) and the public reverse proxy;
 - the new queue and its dead-letter queue in `docker/crisalid-bus/definitions.sample.json`;
 - the documentation site: `map/message_catalog.qmd` (this service as a new consumer of the `graph` exchange), `map/components.qmd`, and the pages under `dev/`.
 
-**This repository only holds a development environment**: a small `docker/` directory with a Docker Compose file that runs a triple store (Oxigraph) for local development and tests. It is not what gets deployed, and nothing in crisalid-deployment depends on it.
+**Apart from the image, this repository only holds a development environment**: a small `docker/` directory with a Docker Compose file that runs a triple store (Oxigraph) for local development and tests. It is not what gets deployed, and nothing in crisalid-deployment depends on it.
+
+### Health of the listener
+
+`listen` can answer HTTP requests for `/health`, on a port given by the settings, for the orchestrator only. It is healthy while it consumes its queue. An unreachable source or store does not make it unhealthy, since a restart would not help. The answer gives the state and nothing else, and the port is never published. `rebuild` has no endpoint: its exit status is enough.
 
 ### Exposure and security
 
@@ -284,7 +291,7 @@ Two different things, not to be confused.
 ## 8. Constraints
 
 - Python. All code, identifiers and comments in English.
-- The service runs in a container and assumes no writable filesystem: logs go to standard output (to standard error in a dry run, whose report takes standard output), and nothing is written to local files.
+- The service runs in a container, without root rights, and assumes no writable filesystem: logs go to standard output (to standard error in a dry run, whose report takes standard output), and nothing is written to local files.
 - Oxigraph specifically: a single process on its data directory, since reading it from a second process while another one writes is undefined behaviour.
 - The CERIF model is still evolving: conversion stays isolated and versioned.
 - RabbitMQ: one queue for both modes, with a dead-letter queue bound to `dlx.graph`, as the other consumers of the `graph` exchange do for theirs.

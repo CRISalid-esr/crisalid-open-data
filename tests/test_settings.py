@@ -21,7 +21,8 @@ BROKER = {
 @pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch):
     for name in (
-            "PUBLIC_BASE_IRI", "RULES_MODULE", "RULES_USE_DEFAULTS", "GRAPHQL_API_KEY", *BROKER
+            "PUBLIC_BASE_IRI", "RULES_MODULE", "RULES_USE_DEFAULTS", "GRAPHQL_API_KEY",
+            "HEALTH_PORT", *BROKER
     ):
         monkeypatch.delenv(name, raising=False)
     for name, value in ADDRESSES.items():
@@ -133,3 +134,21 @@ def test_broker_settings(monkeypatch):
     with pytest.raises(ValidationError, match="AMQP_PORT") as caught:
         ProdAppSettings()
     assert "SECRET" not in str(caught.value)
+
+
+@pytest.mark.parametrize("value, expected", [
+    (None, None), ("", None), (" ", None), ("1", 1), ("8080", 8080), ("65535", 65535),
+])
+def test_health_port(monkeypatch, value, expected):
+    monkeypatch.setenv("PUBLIC_BASE_IRI", "https://data.example.org")
+    if value is not None:
+        monkeypatch.setenv("HEALTH_PORT", value)
+    assert ProdAppSettings().health_port == expected
+
+
+@pytest.mark.parametrize("value", ["0", "65536", "-1", "none"])
+def test_invalid_health_port_is_refused_and_named(monkeypatch, value):
+    monkeypatch.setenv("PUBLIC_BASE_IRI", "https://data.example.org")
+    monkeypatch.setenv("HEALTH_PORT", value)
+    with pytest.raises(ValidationError, match="HEALTH_PORT"):
+        ProdAppSettings()
