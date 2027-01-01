@@ -1,0 +1,12 @@
+# Everything is excluded, then what the image needs is allowed: a working directory may
+# hold credentials and real data
+*
+!app/
+!pyproject.toml
+!README.md
+
+**/__pycache__
+**/*.py[cod]
+**/.env*
+**/tmp
+**/*.local.*

@@ -1,7 +1,8 @@
 """
 Connection to the message broker. This is the only module that knows about it.
 """
-from typing import Any, Dict
+import asyncio
+from typing import Any, Dict, Optional
 
 import aio_pika
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue
@@ -28,19 +29,44 @@ _ARGUMENTS: Dict[str, Any] = _DEAD_LETTER_ARGUMENTS | {
 
 _PREFETCH = 10
 _TIMEOUT_SECONDS = 30
+_PROBE_SECONDS = 1
 
 
 class ListenerError(Exception):
     """The broker cannot be used."""
 
 
-async def listen(settings: AppSettings, handler: SignalHandler) -> None:
+class ConsumptionProbe:  # pylint: disable=too-few-public-methods
+    """Tells whether the queue is being consumed. `listen` fills it in."""
+
+    def __init__(self) -> None:
+        self.channel: Optional[AbstractChannel] = None
+
+    async def is_consuming(self) -> bool:
+        """
+        :return: whether a consumer is registered on an open channel, at this moment
+        """
+        if self.channel is None:
+            return False
+        try:
+            # This waits for as long as the connection is being restored
+            async with asyncio.timeout(_PROBE_SECONDS):
+                channel = await self.channel.get_underlay_channel()
+        except CONNECTION_EXCEPTIONS:  # TimeoutError included, as an OSError
+            return False
+        return not channel.is_closed and bool(channel.consumers)
+
+
+async def listen(
+        settings: AppSettings, handler: SignalHandler, probe: ConsumptionProbe
+) -> None:
     """
     Handle the messages of the queue one at a time, until cancelled. A lost connection is
     restored without end once consumption has started.
 
     :param settings: settings, those of the broker included
     :param handler: handles what the messages signal
+    :param probe: told which channel to look at
     :raises ListenerError: if the broker cannot be used
     """
     try:
@@ -50,6 +76,7 @@ async def listen(settings: AppSettings, handler: SignalHandler) -> None:
         )
         async with connection:
             channel = await connection.channel()
+            probe.channel = channel
             await channel.set_qos(prefetch_count=_PREFETCH)
             queue = await declare(channel)
             async with queue.iterator() as messages:

@@ -34,6 +34,10 @@ class AppSettings(BaseSettings):
     amqp_port: int = Field(default=_AMQP_PORT, ge=1, le=65535, validation_alias="AMQP_PORT")
     amqp_user: Optional[str] = Field(default=None, validation_alias="AMQP_USER")
     amqp_password: Optional[SecretStr] = Field(default=None, validation_alias="AMQP_PASSWORD")
+    # Used by `listen` only, which opens no port without it
+    health_port: Optional[int] = Field(
+        default=None, ge=1, le=65535, validation_alias="HEALTH_PORT"
+    )
 
     @property
     def missing_broker_settings(self) -> Tuple[str, ...]:
@@ -67,6 +71,11 @@ class AppSettings(BaseSettings):
     @classmethod
     def _blank_port_is_default(cls, value: Any) -> Any:
         return _AMQP_PORT if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("health_port", mode="before")
+    @classmethod
+    def _blank_port_is_none(cls, value: Any) -> Any:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("graphql_api_key", "amqp_password")
     @classmethod
