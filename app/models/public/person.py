@@ -93,6 +93,27 @@ class PositionCode(str, Enum):
     STAG = "Stag"
 
 
+class ResponsibilityCode(str, Enum):
+    """
+    The generic codes of organizational responsibilities, copied from crisalid-ikg. Those
+    that only control access, such as `TECH_ADMIN`, must never be added.
+    """
+    P00 = "P00"
+    P10 = "P10"
+    P50 = "P50"
+    P51 = "P51"
+    P70 = "P70"
+    P71 = "P71"
+    D30 = "D30"
+    D35 = "D35"
+    J60 = "J60"
+    F10 = "F10"
+    J61 = "J61"
+    R00 = "R00"
+    R40 = "R40"
+    H40 = "H40"
+
+
 def _check_person(ref: EntityRef) -> EntityRef:
     if ref.kind is not EntityKind.PERSON:
         raise ValueError("a person is expected")
@@ -136,6 +157,15 @@ class PublicEmployment(PublicModel):
     end_date: Optional[date] = None
 
 
+class PublicResponsibility(PublicModel):
+    """An organizational responsibility of the person in a structure."""
+    target: RefToStructure
+    code: ResponsibilityCode
+    titles: Tuple[PublicLiteral, ...] = ()
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+
+
 class PublicPerson(PublicModel):
     """The public view of a person, the only input of conversion."""
     ref: Annotated[EntityRef, AfterValidator(_check_person)]
@@ -143,3 +173,4 @@ class PublicPerson(PublicModel):
     identifiers: Tuple[PublicPersonIdentifier, ...] = ()
     memberships: Tuple[PublicPersonMembership, ...] = ()
     employments: Tuple[PublicEmployment, ...] = ()
+    responsibilities: Tuple[PublicResponsibility, ...] = ()

@@ -8,11 +8,21 @@ from tests.test_mapping.test_structures import LOCAL_SCHEMES, PARENT_REF
 DATES = {"start_date": "2020-01-01", "end_date": "2023-12-31"}
 
 
-def test_terms_exist_in_the_recorded_commit():
+def recorded_terms():
+    """Read the terms that CERIF defines at the recorded commit"""
     lines = (TESTS / "data/cerif_core_terms.txt").read_text(encoding="utf-8").splitlines()
     assert cerif.CERIF_CORE_COMMIT in lines[0]
-    assert cerif.TERMS
-    assert {str(term).removeprefix(str(cerif.CERIF)) for term in cerif.TERMS} <= set(lines[1:])
+    return {cerif.CERIF[line] for line in lines[1:]}
+
+
+def test_terms_exist_in_the_recorded_commit():
+    assert cerif.PROVISIONAL_TERMS < cerif.TERMS
+    assert cerif.TERMS - cerif.PROVISIONAL_TERMS <= recorded_terms()
+
+
+def test_provisional_terms_do_not_exist_yet():
+    """If this fails, CERIF has gained the term: review its use, then declare it as the others"""
+    assert cerif.PROVISIONAL_TERMS and not cerif.PROVISIONAL_TERMS & recorded_terms()
 
 
 def test_dcterms_type_is_the_only_property_outside_cerif_and_rdf():
@@ -37,6 +47,9 @@ def test_dcterms_type_is_the_only_property_outside_cerif_and_rdf():
         identifiers=test_people.LOCAL_SCHEMES + [test_people.ORCID],
         memberships=[{"target": PARENT_REF} | DATES],
         employments=[{"target": PARENT_REF, "position": "MCF"} | DATES],
+        responsibilities=[
+            {"target": PARENT_REF, "code": "D30", "titles": [{"value": "Directrice"}]} | DATES
+        ],
     )
     used = {
         term for graph in (structure, person)

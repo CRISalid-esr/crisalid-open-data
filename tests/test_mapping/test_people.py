@@ -4,7 +4,15 @@ from rdflib import Graph, URIRef
 from app.mapping.iris import PublicIris
 from app.mapping.people import to_triples
 from app.models.public.person import PublicPerson
-from tests.helpers import PARENT_PUBLIC_ID, PUBLIC_ID, assert_matches, person
+from tests.helpers import (
+    PARENT,
+    PARENT_PUBLIC_ID,
+    PUBLIC_ID,
+    assert_matches,
+    context,
+    engine,
+    person,
+)
 
 IRIS = PublicIris("https://data.example.org")
 UNIT_REF = {"kind": "structure", "identifier": PARENT_PUBLIC_ID}
@@ -109,3 +117,42 @@ def test_employments(fields, expected):
 ])
 def test_identical_links_are_written_once(field, expected):
     assert_matches(convert(**{field: [{"target": UNIT_REF} | DATES] * 2}), expected)
+
+
+RESPONSIBILITY = {"target": UNIT_REF, "code": "D30"}
+TITLES = [
+    {"value": "Directeur·rice de laboratoire", "language": "fr"},
+    {"value": "Laboratory director", "language": "en"},
+]
+EARLIER = {"start_date": "2010-01-01", "end_date": "2013-12-31"}
+
+
+@pytest.mark.parametrize("links, expected", [
+    ([{}], "bare"),
+    ([DATES], "dates"),
+    ([{"start_date": "2020-01-01"}], "start"),
+    ([{"titles": TITLES}], "titles"),
+    ([{"titles": [{"value": " ", "language": "fr"}]}], "bare"),
+    ([DATES, EARLIER], "two_periods"),
+    # Identical ones, whatever the order of their titles
+    ([DATES, DATES], "dates"),
+    ([{"titles": TITLES}, {"titles": TITLES[::-1]}], "titles"),
+])
+def test_responsibilities(links, expected):
+    graph = convert(responsibilities=[RESPONSIBILITY | fields for fields in links])
+    assert_matches(graph, f"people/responsibility_{expected}.ttl")
+
+
+def test_local_code_of_a_responsibility_is_not_written():
+    subject = person(has_documents=True, responsibilities=[{
+        "uid": "SECRET-UID", "source": "SECRET-SOURCE",
+        "target": PARENT | {"types": []}, "labels": [],
+        "position": {
+            "code": "D30/DIR_LABO", "generic_code": "D30", "local_code": "DIR_LABO",
+            "category": "SECRET-CATEGORY", "labels": TITLES,
+        },
+    }])
+    graph = to_triples(engine().publish(subject, context()).view, IRIS)
+    assert_matches(graph, "people/responsibility_titles.ttl")
+    content = graph.serialize(format="nt")
+    assert "DIR_LABO" not in content and "SECRET" not in content

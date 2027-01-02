@@ -74,6 +74,7 @@ async def test_no_local_data_in_the_triples():
     for graph in (await convert_institution()).values():
         content = text(graph)
         assert "SECRET" not in content and not [item for item in secrets if item in content]
+        assert "TECH_ADMIN" not in content and "FUNC_ADMIN" not in content
 
 
 async def test_structures_do_not_mention_people():

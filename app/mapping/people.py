@@ -2,6 +2,7 @@
 Conversion of the public view of a person to CERIF.
 """
 import re
+from typing import Iterable
 
 from rdflib import RDF, BNode, Graph, URIRef
 
@@ -19,6 +20,7 @@ from app.models.public.person import (
     PublicPerson,
     PublicPersonIdentifierType,
     PublicPersonName,
+    PublicResponsibility,
 )
 
 _SCHEMES = {
@@ -63,7 +65,27 @@ def to_triples(person: PublicPerson, iris: PublicIris) -> Graph:
             employment.start_date, employment.end_date,
         )
         add_position(graph, node, employment.position.value if employment.position else None)
+    _add_responsibilities(graph, subject, person.responsibilities, iris)
     return graph
+
+
+def _add_responsibilities(
+        graph: Graph, subject: URIRef, responsibilities: Iterable[PublicResponsibility],
+        iris: PublicIris,
+) -> None:
+    # The source gives titles in no particular order, which makes no difference in triples
+    distinct = {
+        (item.target, item.code, item.start_date, item.end_date, frozenset(item.titles)): item
+        for item in responsibilities
+    }
+    for responsibility in distinct.values():
+        node = add_involvement(
+            graph, cerif.RESPONSIBILITY, subject, URIRef(iris.build(responsibility.target)),
+            responsibility.start_date, responsibility.end_date,
+        )
+        # The class that CERIF defines: no store is expected to infer it
+        graph.add((node, RDF.type, cerif.INVOLVEMENT))
+        add_position(graph, node, responsibility.code.value, responsibility.titles)
 
 
 def _add_name(graph: Graph, subject: URIRef, name: PublicPersonName) -> None:

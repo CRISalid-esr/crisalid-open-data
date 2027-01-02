@@ -111,15 +111,23 @@ def test_invalid_modules_are_refused(module, message):
         rules(module)
 
 
-def test_documented_example(monkeypatch):
-    text = (TESTS.parent / "docs/rules.md").read_text(encoding="utf-8")
-    code = re.search(r"```python\n(.*?)```", text, flags=re.DOTALL).group(1)
-    module = ModuleType("documented_example")
-    exec(code, module.__dict__)  # pylint: disable=exec-used
-    monkeypatch.setitem(sys.modules, "documented_example", module)
-    rule_set = load_rules(
-        get_app_settings().model_copy(update={"rules_module": "documented_example"})
-    )
+@pytest.fixture(name="documented")
+def _documented(monkeypatch):
+    """Give a function that loads the rules of an example of the documentation, by position"""
+    def load(position):
+        text = (TESTS.parent / "docs/rules.md").read_text(encoding="utf-8")
+        code = re.findall(r"```python\n(.*?)```", text, flags=re.DOTALL)[position]
+        module = ModuleType("documented_example")
+        exec(code, module.__dict__)  # pylint: disable=exec-used
+        monkeypatch.setitem(sys.modules, "documented_example", module)
+        return load_rules(
+            get_app_settings().model_copy(update={"rules_module": "documented_example"})
+        )
+    return load
+
+
+def test_documented_example(documented):
+    rule_set = documented(0)
     assert [item[:2] for item in effective(rule_set)] == [
         ("STRUCT-01", "replaced"), ("PERS-01", "default"),
         ("P1-STRUCT-10", "added"), ("P1-PERS-10", "added"),
@@ -134,3 +142,33 @@ def test_documented_example(monkeypatch):
     view = RuleEngine(rule_set).publish(subject, context()).view
     assert [link.position.value for link in view.employments] == ["CDD", "MCF"]
     assert not RuleEngine(rule_set).publish(person(has_documents=True), context()).view
+
+
+def holder_of(code, **fields):
+    """Build a person who only has a responsibility, with a label of its own"""
+    return person(responsibilities=[{
+        "target": PARENT | {"types": []},
+        "position": {"generic_code": code, "labels": [{"value": "Direction", "language": "fr"}]},
+        "labels": [{"value": "Free text", "language": "en"}],
+    }], **fields)
+
+
+def test_documented_view_without_free_text(documented):
+    subject = holder_of("D30", has_documents=True)
+    for rule_set, expected in ((rules(), "Free text"), (documented(1), "Direction")):
+        [link] = RuleEngine(rule_set).publish(subject, context()).view.responsibilities
+        assert [title.value for title in link.titles] == [expected]
+
+
+def test_documented_condition_on_responsibilities(documented):
+    rule_set = documented(2)
+    assert [item[:2] for item in effective(rule_set)] == [
+        ("STRUCT-01", "default"), ("PERS-01", "replaced"),
+    ]
+    assert all(rule.wording for rule in rule_set.rules)
+    applied = RuleEngine(rule_set)
+    assert applied.evaluate(holder_of("P50"), context()).published
+    assert not applied.evaluate(holder_of("P50"), context(published=False)).published
+    assert not applied.evaluate(holder_of("D30"), context()).published
+    assert not applied.evaluate(person(), context()).published
+    assert applied.evaluate(person(has_documents=True), context()).published

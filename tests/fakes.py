@@ -60,7 +60,7 @@ class FakeSource(EntitySource):
 
 class FakePeople(FakeSource):
     """The same for people, holding those of the synthetic institution by default"""
-    LINKS = ("memberships", "employments")
+    LINKS = ("memberships", "employments", "responsibilities")
 
     @staticmethod
     def default():

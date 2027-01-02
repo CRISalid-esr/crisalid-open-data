@@ -11,4 +11,5 @@ def register(registry):
         return view.model_copy(update={
             "memberships": (*view.memberships, {"target": target}),
             "employments": (*view.employments, {"target": target}),
+            "responsibilities": (*view.responsibilities, {"target": target, "code": "D30"}),
         })

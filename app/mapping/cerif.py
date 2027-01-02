@@ -19,6 +19,8 @@ PERSON: URIRef = CERIF["Person"]
 PERSON_NAME: URIRef = CERIF["Person_Name"]
 MEMBERSHIP: URIRef = CERIF["Membership"]
 EMPLOYMENT: URIRef = CERIF["Employment"]
+INVOLVEMENT: URIRef = CERIF["Involvement"]
+RESPONSIBILITY: URIRef = CERIF["Responsibility"]
 POSITION: URIRef = CERIF["Position"]
 DATE_RANGE: URIRef = CERIF["Date_Range"]
 ROR_IDENTIFIER: URIRef = CERIF["ROR_Identifier"]
@@ -49,6 +51,11 @@ START_DATE: URIRef = CERIF["Date_Range#startDate"]
 END_DATE: URIRef = CERIF["Date_Range#endDate"]
 HAS_POSITION: URIRef = CERIF["Involvement#position"]
 POSITION_CODE: URIRef = CERIF["Position#code"]
+POSITION_TITLE: URIRef = CERIF["Position#title"]
+
+# Used as if CERIF defined them (https://github.com/EuroCRIS/CERIF-Core/issues/40). To be
+# reviewed as soon as it does, which the tests signal.
+PROVISIONAL_TERMS = frozenset({RESPONSIBILITY})
 
 # Every term declared above, compared by the tests with those that CERIF defines
 TERMS = frozenset(

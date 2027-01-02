@@ -1,7 +1,7 @@
 """
 Default rule and public view of people.
 """
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from app.models.public.base import PublicLiteral
 from app.models.public.person import (
@@ -12,9 +12,11 @@ from app.models.public.person import (
     PublicPersonIdentifierType,
     PublicPersonMembership,
     PublicPersonName,
+    PublicResponsibility,
+    ResponsibilityCode,
 )
 from app.models.public.structure import StructureKind
-from app.models.source.person import PersonSource
+from app.models.source.person import PersonSource, SourceResponsibility
 from app.rules.context import EvaluationContext
 from app.rules.defaults.structures import KINDS_BY_LABEL, public_literals, structure_kind
 from app.rules.entity_types import PERSON, STRUCTURE
@@ -28,6 +30,7 @@ CONTRACT_CODES = frozenset({
 
 _IDENTIFIER_TYPES = {item.value: item for item in PublicPersonIdentifierType}
 _POSITIONS = {item.value: item for item in PositionCode if item not in CONTRACT_CODES}
+_RESPONSIBILITIES = {item.value: item for item in ResponsibilityCode}
 
 
 def has_documents_or_research_unit(person: PersonSource, context: EvaluationContext) -> bool:
@@ -54,7 +57,8 @@ def has_documents_or_research_unit(person: PersonSource, context: EvaluationCont
 def person_view(person: PersonSource) -> PublicPerson:
     """
     Default public view of an internal person. What is not known to be public is left out:
-    internal and unknown identifiers, unknown positions and types of contract.
+    internal and unknown identifiers, unknown positions and types of contract, and
+    responsibilities that are not organizational.
 
     :param person: the person
     :return: their public view
@@ -84,6 +88,18 @@ def person_view(person: PersonSource) -> PublicPerson:
             for link in person.employments
             if (target := structure_ref(link.target))
         ),
+        responsibilities=tuple(
+            PublicResponsibility(
+                target=target,
+                code=code,
+                titles=_titles(link),
+                start_date=link.start_date,
+                end_date=link.end_date,
+            )
+            for link in person.responsibilities
+            if (code := _RESPONSIBILITIES.get(link.position.generic_code))
+            and (target := structure_ref(link.target))
+        ),
     )
 
 
@@ -99,6 +115,18 @@ def _name(person: PersonSource) -> PublicPersonName:
 
 def _position(code: Optional[str]) -> Optional[PositionCode]:
     return _POSITIONS.get(code)
+
+
+def _titles(responsibility: SourceResponsibility) -> Tuple[PublicLiteral, ...]:
+    """
+    Choose one set of labels as a whole: a label of the responsibility in one language must
+    not stand next to one of the position in another, which it may contradict.
+    """
+    own, default = (
+        tuple(label for label in public_literals(labels) if label.value.strip())
+        for labels in (responsibility.labels, responsibility.position.labels)
+    )
+    return own or default
 
 
 def register(registry: RuleRegistry, wordings: Dict[str, str]) -> None:

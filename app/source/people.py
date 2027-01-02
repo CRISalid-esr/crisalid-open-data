@@ -1,4 +1,4 @@
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.models.public.base import STRUCTURE_KINDS
 from app.models.source.person import PersonIdentity, PersonSource
@@ -30,6 +30,7 @@ query FindPeopleOfStructure($uid: ID!, $limit: Int!, $offset: Int!) {{
       {{ OR: [
         {{ memberships_SOME: {{ uid_EQ: $uid }} }}
         {{ employments_SOME: {{ uid_EQ: $uid }} }}
+        {{ responsibilities_SOME: {{ organization_SOME: {{ uid_EQ: $uid }} }} }}
       ] }}
     ] }}
     limit: $limit, offset: $offset, sort: [{{ uid: ASC }}]
@@ -51,6 +52,12 @@ query ReadPeople($uids: [ID!]!) {
         node { uid public_id external types }
         properties { position_code start_date end_date }
       }
+    }
+    responsibilities {
+      start_date end_date
+      labels { language value }
+      organization { uid public_id external types }
+      position { generic_code labels { language value } }
     }
   }
 }
@@ -74,4 +81,18 @@ class GraphQLPeople(GraphQLSource):
         return row | {
             "memberships": links(row["membershipsConnection"]),
             "employments": links(row["employmentsConnection"]),
+            "responsibilities": [
+                item | {
+                    "target": _only(item["organization"]), "position": _only(item["position"]),
+                }
+                for item in row["responsibilities"]
+            ],
         }
+
+
+def _only(items: List[Any]) -> Optional[Any]:
+    """
+    Get the single item of a list. Nothing tells which of several is right: the model then
+    refuses the missing value, as it does when there is none.
+    """
+    return items[0] if len(items) == 1 else None

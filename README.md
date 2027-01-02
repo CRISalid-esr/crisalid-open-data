@@ -62,12 +62,20 @@ The full pass syncs every internal structure of the knowledge graph, then every 
 
 **The store must be dedicated to this service**: the full pass deletes every named graph that is not at an address of its own, including those written with another `PUBLIC_BASE_IRI`. Always start with a dry run on a store that has not been used yet, and after any change of settings or rules.
 
-**People are published by default**: every internal person who passes [`PERS-01`](docs/rules.md#default-conditions), with their name, public identifiers, memberships and employments. Before the first pass with people, run a dry run and read the decisions about them. To hold them back, disable the condition in the [rules module](docs/rules.md) of the institution: without a condition, nobody is published, and the next full pass deletes the graphs of those who were.
+**People are published by default**: every internal person who passes [`PERS-01`](docs/rules.md#default-conditions), with their name, public identifiers, memberships, employments and organizational responsibilities, past and future ones included. Before the first pass with people, or with a version that adds something to what is published about them, run a dry run and read the decisions about them. To hold them back, disable the condition in the [rules module](docs/rules.md) of the institution: without a condition, nobody is published, and the next full pass deletes the graphs of those who were.
 
 ```python
 def register(registry):
     registry.disable("PERS-01")
 ```
+
+**Responsibilities may hold free text**: the title of a responsibility is its own labels when it has any, which nobody checks before publication. Read them in a dry run with `--triples` first. An institution can publish the labels of positions only, with [its own public view](docs/rules.md#writing-a-module). To add responsibilities to a store that is already in use:
+
+1. check that the GraphQL API exposes `responsibilities` on people; otherwise every read of a person fails, and the store is left as it is;
+2. run `rebuild --dry-run --triples` and read the responsibilities;
+3. deploy, then run `rebuild`: no event signals the existing ones.
+
+To go back, deploy the previous version and run `rebuild`. When the labels of a position change in the knowledge graph, no event says so: old and new titles coexist until the next full pass.
 
 - Logs are written to standard output, one JSON object per line; in a dry run, to standard error. They hold internal identifiers, as does the report of a dry run: do not publish them.
 - The exit status is 1 if a structure or a person could not be synced, if the source or the store could not be reached, or if forbidden data was found; otherwise 0.
@@ -79,7 +87,7 @@ def register(registry):
 python -m app.cli listen
 ```
 
-This long-running process consumes the structure and person events of the `graph` exchange. A message only says which structure or person to sync: what is published is always read from the GraphQL API. When a structure enters or leaves publication, the structures that point to it, its members and its employees are synced too. For a large institution this takes a while, and the next messages wait.
+This long-running process consumes the structure and person events of the `graph` exchange. A message only says which structure or person to sync: what is published is always read from the GraphQL API. When a structure enters or leaves publication, the structures that point to it, its members, its employees and those who hold a responsibility in it are synced too. For a large institution this takes a while, and the next messages wait.
 
 On a first start, run `listen` first, then `rebuild` while it is running: the queue keeps what changes from then on, and the full pass handles everything that happened before.
 

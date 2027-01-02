@@ -3,6 +3,7 @@ from rdflib import DCTERMS, RDF, BNode, Graph, Literal, URIRef
 
 from app.config import get_app_settings
 from app.mapping import cerif
+from app.models.public.person import ResponsibilityCode
 from app.store import queries
 from app.store.base import Violation
 from tests.helpers import institution
@@ -106,23 +107,37 @@ async def test_property_outside_the_model(store, predicate):
     assert await check(store, (UNIT, graph)) == (Violation(queries.UNKNOWN_PROPERTY, UNIT),)
 
 
-def with_link(iri, rdf_class, *actors):
-    """Build a graph with a link that has the given actors"""
+def with_link(iri, rdf_class, *actors, codes=()):
+    """
+    Build a graph with a link that has the given actors, and a position for each code, None
+    for a position without any
+    """
     graph, node = graph_of(iri), BNode()
     graph.add((node, RDF.type, rdf_class))
     graph.add((node, cerif.INVOLVES_ACTOR_IN, URIRef(iri)))
     for actor in actors:
         graph.add((node, cerif.HAS_ACTOR, URIRef(actor)))
+    for code in codes:
+        position = BNode()
+        graph.add((node, cerif.HAS_POSITION, position))
+        graph.add((position, RDF.type, cerif.POSITION))
+        if code:
+            graph.add((position, cerif.POSITION_CODE, Literal(code)))
     return graph
 
 
-@pytest.mark.parametrize("rdf_class", [cerif.MEMBERSHIP, cerif.EMPLOYMENT])
+@pytest.mark.parametrize("rdf_class, codes", [
+    (cerif.MEMBERSHIP, ()), (cerif.EMPLOYMENT, ()), (cerif.RESPONSIBILITY, ("D30",)),
+])
 @pytest.mark.parametrize("owner", [PERSON, UNIT, ENCODED])
-async def test_owner_of_a_link(store, owner, rdf_class):
+async def test_owner_of_a_link(store, owner, rdf_class, codes):
     other = (PARENT, graph_of(PARENT))
-    assert await check(store, other, (owner, with_link(owner, rdf_class, owner))) == ()
+    valid = with_link(owner, rdf_class, owner, codes=codes)
+    assert await check(store, other, (owner, valid)) == ()
     for actors in [(PARENT,), (), (owner, PARENT)]:
-        violations = await check(store, (owner, with_link(owner, rdf_class, *actors)))
+        violations = await check(
+            store, (owner, with_link(owner, rdf_class, *actors, codes=codes))
+        )
         assert violations == (Violation(queries.WRONG_OWNER, owner),)
 
 
@@ -130,3 +145,31 @@ async def test_link_in_the_graph_of_another_entity_next_to_a_valid_one(store):
     graph = with_link(UNIT, cerif.MEMBERSHIP, UNIT) + with_link(UNIT, cerif.MEMBERSHIP, PERSON)
     violations = await check(store, (PERSON, graph_of(PERSON)), (UNIT, graph))
     assert violations == (Violation(queries.WRONG_OWNER, UNIT),)
+
+
+@pytest.mark.parametrize("code", [item.value for item in ResponsibilityCode])
+async def test_accepted_code_of_a_responsibility(store, code):
+    graph = with_link(PERSON, cerif.RESPONSIBILITY, PERSON, codes=[code])
+    assert await check(store, (PERSON, graph)) == ()
+
+
+@pytest.mark.parametrize("codes", [
+    ["TECH_ADMIN"], ["SECRET"], ["D30/SECRET"], ["d30"], [None], [],
+    ["D30", "TECH_ADMIN"], ["D30", None],
+])
+async def test_other_code_of_a_responsibility(store, codes):
+    graph = with_link(PERSON, cerif.RESPONSIBILITY, PERSON, codes=codes)
+    # Next to a valid one
+    graph += with_link(PERSON, cerif.RESPONSIBILITY, PERSON, codes=["D30"])
+    assert await check(store, (PERSON, graph)) == (
+        Violation(queries.WRONG_RESPONSIBILITY, PERSON),
+    )
+
+
+@pytest.mark.parametrize("rdf_class, code", [
+    (cerif.MEMBERSHIP, "main_supervision"), (cerif.MEMBERSHIP, None),
+    (cerif.EMPLOYMENT, "MCF"), (cerif.EMPLOYMENT, None),
+])
+async def test_codes_of_other_links_are_not_those_of_responsibilities(store, rdf_class, code):
+    graph = with_link(PERSON, rdf_class, PERSON, codes=[code])
+    assert await check(store, (PERSON, graph)) == ()

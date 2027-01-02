@@ -42,7 +42,7 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 - The CRISalid stack runs in containers (Docker Compose or Kubernetes). It is deployed from the crisalid-deployment repository, not from the repositories of its components (see section 7, "Deployment and development environment").
 - The source model and its events are described in the `AGENTS.md` of crisalid-ikg (sections "Graph model" and "Internal event / signal system").
 - The Neo4j model itself can be read in the crisalid-ikg repository: Cypher queries in `app/graph/neo4j/queries/` (one `.cypher` file per query), Cypher constraints and indexes in `app/graph/neo4j/neo4j_setup.py`, Pydantic models in `app/models/`.
-- Public identifiers, implemented in IKG (`docs/intents/public-identifiers.md` of crisalid-ikg): the institution's own agents, that is internal persons and internal organisation units, get a `public_id`, an opaque UUID generated once and never changed, distinct from their `uid`. It is exposed by the GraphQL API and carried in the `fields` of person and structure events, `deleted` ones included. No other object has one. External structures, documents, authority organisations, responsibilities, journals and concepts are designated by their `uid`; external persons are not designated at all (see decision 14).
+- Public identifiers, implemented in IKG (`docs/intents/public-identifiers.md` of crisalid-ikg): the institution's own agents, that is internal persons and internal organisation units, get a `public_id`, an opaque UUID generated once and never changed, distinct from their `uid`. It is exposed by the GraphQL API and carried in the `fields` of person and structure events, `deleted` ones included. No other object has one. External structures, documents, authority organisations, journals and concepts are designated by their `uid`; external persons and responsibilities are not designated at all (see decisions 14 and 24).
 - Responsibilities have no event of their own. When one is created, updated or deleted, IKG sends both a person event and a structure event, in interactive mode. Both payloads list past, current and future responsibilities.
 - A structure received from the directory always gives a `created` or `updated` event, even when nothing changed: `unchanged` is only sent by the command line of IKG. IKG never deletes a structure: a `deleted` event is only sent by that command line, about a structure that is still in the graph. External structures give events too, with a null `public_id` and nothing that says they are external.
 - No event is sent when a responsibility starts or ends by the passing of time; assume the same for every dated link (memberships, employments). By default this does not matter: a dated fact is published with its dates and stays true whatever the current date (see decision 11). Dates are optional in the source: a link without dates is published without dates.
@@ -57,7 +57,7 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 1. **The message is only a signal.** State is always re-read from GraphQL: a document event holds nothing beyond uid, identifiers and titles, so events cannot be converted directly.
 2. **One named graph per entity, replaced as a whole.** On each signal, all triples of the entity are recomputed and its graph is overwritten. No diff is ever computed. This only holds if every triple belongs to exactly one entity graph (see 3).
 3. **Every dependent object is attached to exactly one entity and written once, in that entity's graph**: contributions in the document graph; memberships, employments and responsibilities in the person graph; parent links in the child structure graph. No inverse triples. Entity types added later follow the same rule. The owner of a link is the entity whose sync reads the link again and whose events signal its changes: memberships and employments follow person events, contributions follow document events. A responsibility triggers both a person and a structure event: it is attached to the person by convention.
-4. **Shared objects get a named graph of their own.** Objects referred to by several entities and with no event of their own (journals, concepts, external organisations, responsibility positions) cannot be attached to a single entity. Each has its own graph, rewritten by the sync of any entity that refers to it, and removed by the full pass once nothing refers to it. A shared object is published when a published entity refers to it, through a public view like any other.
+4. **Shared objects get a named graph of their own.** Objects referred to by several entities and with no event of their own (journals, concepts, external organisations) cannot be attached to a single entity. Each has its own graph, rewritten by the sync of any entity that refers to it, and removed by the full pass once nothing refers to it. A shared object is published when a published entity refers to it, through a public view like any other.
 5. **When an entity enters or leaves publication**, every entity pointing to it is re-synced as a whole. If the entity still exists, neighbours come from GraphQL; if it was deleted, from the store (graphs mentioning its IRI). A shared object has no sync of its own: when one points to the entity, the entities that point to it are synced instead.
 6. **Rules are Python code**: one function per condition, each with a stable identifier and a description. An entity is published only if all conditions for its type pass.
 7. **Default rules, overridable by identifier.** The service ships a cautious default rule set, which applies as is when no institution module is given. An institution module can replace a default condition (same identifier), disable one, add its own (identifiers with an institution prefix), replace a public view, or discard the defaults altogether. The core guarantees cannot be overridden: deny by default, no link to an unpublished entity, conversion limited to the public view, an affiliation statement never turned into a membership or an employment.
@@ -77,9 +77,9 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 19. **One exception to CERIF: `dcterms:type` for the type of a structure.** CERIF has no term to tell a research unit from a team. The values are IRIs, in two lists: the kind of structure and the national type, such as `https://crisalid.org/ns/national-structure-type/UFR`. The namespace `https://crisalid.org/ns/` is shared by all institutions and is not configurable: once published, these IRIs must not change. To be raised with euroCRIS, and replaced if CERIF gains a term.
 20. **Identifiers without a CERIF class** (RNSR, UAI, IdRef, IdHAL, SIREN, SIRET, Scopus) are written as `Local_Agent_Identifier`, with the scheme as a prefix of the value, such as `uai:`. To be raised with euroCRIS.
 21. **What is published about people comes from closed lists.** Identifiers: ORCID, IdRef, IdHAL (`idhals` and `idhali`) and Scopus, never `eppn`, `local` or `oscar`. Positions of employments: the codes known to IKG. By default, those that describe a type of contract or an internship (`CDD`, `CDDA`, `CDDB`, `CDDC`, `Stag`) are left out, which an institution can change. An unknown code is left out and never blocks a person.
-22. **Only organizational responsibilities are published**, from a closed list of codes: `P00`, `P10`, `P50`, `P51`, `P70`, `P71`, `D30`, `D35`, `J60`, `F10`, `J61`, `R00`, `R40`, `H40`. The generic code of a position is what is tested, never its local code. Access-control positions are not in the list.
+22. **Only organizational responsibilities are published**, from a closed list of codes: `P00`, `P10`, `P50`, `P51`, `P70`, `P71`, `D30`, `D35`, `J60`, `F10`, `J61`, `R00`, `R40`, `H40`. The generic code of a position is what is tested and published, never its local code. Access-control positions are not in the list, and no institution module can publish one. Past and future responsibilities are published too. Holding a responsibility does not make a person public by default.
 23. **A person has one name**: the display name and, if the source gives exactly one structured name, the first and family names. With several structured names, nothing tells which one is current, and a former name must not be published: only the display name is. Name variants are never published, and a person without a usable name is not published.
-24. **A responsibility is a `Responsibility`, used as if CERIF defined it**, with a `Position` (title and code). CERIF-Core has no such class: it is also typed as `Involvement`, which CERIF defines, so that it can be found without knowing ours. To be raised with euroCRIS.
+24. **A responsibility is a `Responsibility`, used as if CERIF defined it**, with a `Position` (title and code) written inside it: CERIF makes `Position` a datatype, and a shared one could not carry the title of a single responsibility. The title is the responsibility's own labels if it has any, and those of its position otherwise, never a mix of both. Like a membership or an employment, a responsibility has no address, since nothing refers to it. CERIF-Core has no such class: it is also typed as `Involvement`, which CERIF defines, so that it can be found without knowing ours. Raised with euroCRIS ([CERIF-Core issue 40](https://github.com/EuroCRIS/CERIF-Core/issues/40)).
 
 ## 6. Requirements
 
@@ -169,7 +169,7 @@ No diff is ever computed: an entity's triples are always recomputed in full.
 
 ### Named graphs and link ownership
 
-One named graph per entity. A link is written **once**, in the graph of the entity that owns it: the one whose sync reads the link again and whose events signal its changes. Responsibilities, which trigger events of both their ends, are attached to the person by convention. **No inverse triples**: the other direction is obtained by query. After each full pass, a control query checks that the actor of every membership and employment is the entity of the graph that holds it.
+One named graph per entity. A link is written **once**, in the graph of the entity that owns it: the one whose sync reads the link again and whose events signal its changes. Responsibilities, which trigger events of both their ends, are attached to the person by convention. **No inverse triples**: the other direction is obtained by query. After each full pass, control queries check that the actor of every membership, employment and responsibility is the entity of the graph that holds it, and that every responsibility has a code of the closed list.
 
 | Entity graph | Carries |
 |---|---|
@@ -192,14 +192,13 @@ Neighbours to re-sync come from GraphQL when the entity still exists, and from t
 |---|---|
 | Internal person, internal structure | `public_id`. Never their `uid`, which embeds a local identifier |
 | External structure (kind `external-structure`) | `uid` (built on public identifiers) |
-| Document, authority organisation, responsibility | `uid` (already a random UUID) |
+| Document, authority organisation | `uid` (already a random UUID) |
 | Journal, concept | `uid` (derived from public identifiers) |
-| Responsibility position (kind `responsibility-position`) | its code, percent-encoded: `responsibility-position/{code}`. It may hold a local position code, which names a function and not a person or a structure: it is not a local identifier in the sense of section 6 |
-| Contribution, membership, employment, contributor who is not published (every external person included) | none: blank nodes |
+| Contribution, membership, employment, responsibility and its position, contributor who is not published (every external person included) | none: blank nodes |
 
 The entity type and the identifier can be read back from a graph IRI, which is how a leftover entity graph is checked against the source: a GraphQL query filtered on `public_id` or on `uid`, depending on the type. An IRI that cannot be read back is that of an unknown graph, which the full pass deletes. Blank nodes are safe here because the graph that holds them is always rewritten as a whole.
 
-**Shared objects** are referred to by several entities and have no event of their own: journals, concepts, external organisations, responsibility positions. They cannot be attached to a single entity, so each has a named graph of its own:
+**Shared objects** are referred to by several entities and have no event of their own: journals, concepts, external organisations. They cannot be attached to a single entity, so each has a named graph of its own:
 
 - it is rewritten by the sync of any entity that refers to it (same content whoever writes it);
 - it is published when a published entity refers to it, through a public view like any other;
@@ -337,7 +336,10 @@ Three different things, not to be confused.
 - A first or last document changes whether a person is published without any person event. Until documents are synced, only a full pass sees it.
 - A person who becomes external keeps their graph until the next full pass: their events give no `public_id`, so the listener cannot find its address.
 - When a structure changes kind but not publication, its members are not decided again before the next full pass or an event of their own.
-- The list of position codes is copied from IKG, and has to be completed when IKG adds one.
+- The lists of position codes and of responsibility codes are copied from IKG, and have to be completed when IKG adds one.
+- No event is sent when the labels of a responsibility position change: old and new titles coexist until the next full pass.
+- The labels of a responsibility itself are free text that nobody checks before publication. An institution can leave them out with its own public view.
+- The holder of a responsibility may be missing from the store, typically among administrative staff, since `PERS-01` does not take responsibilities into account.
 - The accepted forms of an ORCID are the ranges assigned today, as CERIF describes them. An identifier of a new range would be left out, with a warning in the logs.
 
 ## 11. First increment
@@ -345,7 +347,7 @@ Three different things, not to be confused.
 1. Structures only: `rules`, `mapping` and tests on fixture files, no network.
 2. Store writes and the `rebuild` command.
 3. RabbitMQ listener.
-4. People, with their memberships and employments (done), then their responsibilities, then documents.
+4. People, with their memberships, employments and responsibilities (done), then documents.
 5. Public proxy and opening.
 
 Later versions add the other entity types of the target (projects, equipment, events, awards, editorial activities) and the downloadable full export.

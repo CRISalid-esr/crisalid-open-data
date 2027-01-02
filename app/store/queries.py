@@ -8,7 +8,7 @@ from rdflib import DCTERMS, RDF, Literal, URIRef
 
 from app.mapping import cerif
 from app.models.public.base import INTERNAL_KINDS
-from app.models.public.person import PublicPersonIdentifierType
+from app.models.public.person import PublicPersonIdentifierType, ResponsibilityCode
 from app.models.public.structure import PublicIdentifierType
 
 LIST_GRAPHS = "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"
@@ -18,6 +18,7 @@ INTERNAL_ADDRESS = "internal-entity-without-public-id"
 LOCAL_IDENTIFIER = "identifier-of-unexpected-type"
 UNKNOWN_PROPERTY = "property-outside-model"
 WRONG_OWNER = "link-in-the-graph-of-another-entity"
+WRONG_RESPONSIBILITY = "responsibility-of-unexpected-code"
 
 _PUBLIC_ID = "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 
@@ -46,6 +47,10 @@ def forbidden_data(base_iri: str) -> Dict[str, str]:
         re.escape(item.value) for item in (*PublicIdentifierType, *PublicPersonIdentifierType)
     ))
     prefix = _text(f"^({types}):.")
+    links = ", ".join(
+        item.n3() for item in (cerif.MEMBERSHIP, cerif.EMPLOYMENT, cerif.RESPONSIBILITY)
+    )
+    codes = ", ".join(_text(item.value) for item in ResponsibilityCode)
     bad_address = " || ".join(_is_bad_address(name, base_iri) for name in ("?g", "?s", "?o"))
     return {
         DEAD_LINK: f"""
@@ -74,8 +79,20 @@ def forbidden_data(base_iri: str) -> Dict[str, str]:
                 ?link a ?class
                 OPTIONAL {{ ?link {cerif.HAS_ACTOR.n3()} ?actor }}
               }}
-              FILTER(?class IN ({cerif.MEMBERSHIP.n3()}, {cerif.EMPLOYMENT.n3()}))
+              FILTER(?class IN ({links}))
               FILTER(!BOUND(?actor) || ?actor != ?g)
+            }}""",
+        # Other links have positions too, whose codes come from other lists
+        WRONG_RESPONSIBILITY: f"""
+            SELECT DISTINCT ?g WHERE {{
+              GRAPH ?g {{
+                ?link a {cerif.RESPONSIBILITY.n3()}
+                OPTIONAL {{
+                  ?link {cerif.HAS_POSITION.n3()} ?position
+                  OPTIONAL {{ ?position {cerif.POSITION_CODE.n3()} ?code }}
+                }}
+              }}
+              FILTER(!BOUND(?code) || STR(?code) NOT IN ({codes}))
             }}""",
     }
 
