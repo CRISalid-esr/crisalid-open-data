@@ -55,7 +55,7 @@ The pipeline chooses the conversion from the type of the public view, by a table
 ### 5. Order and guard in the full pass
 
 - Types are handled in the order of their rank, structures first, so that the links of a person never lead to a graph that is still to be written.
-- All types are listed before the first sync. The pass stops there if a type that has no entity in the source has graphs in the store, or if nothing at all is listed while the store holds any graph, as today.
+- All types are listed before the first sync. The pass stops there if no structure is listed while the store holds any graph, or if another type that has no entity in the source has graphs in the store.
 
 *Alternative:* stop only if every type is empty. Rejected: a source that loses its people only, after a change of schema or a failed load, would have them all unpublished.
 
