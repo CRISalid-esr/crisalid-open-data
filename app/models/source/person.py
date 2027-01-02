@@ -45,6 +45,24 @@ class SourceEmployment(SourceModel):
     end_date: Optional[date] = None
 
 
+class SourceResponsibilityPosition(SourceModel):
+    """
+    The position held through a responsibility. Its local code is not read: what is tested
+    and published is the generic one.
+    """
+    generic_code: str
+    labels: Tuple[SourceLiteral, ...] = ()
+
+
+class SourceResponsibility(SourceModel):
+    """A responsibility in a structure. Its own labels take precedence over the position's."""
+    target: LabelledStructure
+    position: SourceResponsibilityPosition
+    labels: Tuple[SourceLiteral, ...] = ()
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+
+
 class PersonIdentity(EntityIdentity):
     """What designates a person."""
 
@@ -57,3 +75,4 @@ class PersonSource(PersonIdentity):
     has_documents: bool  # duplicates awaiting removal do not count
     memberships: Tuple[SourcePersonMembership, ...] = ()
     employments: Tuple[SourceEmployment, ...] = ()
+    responsibilities: Tuple[SourceResponsibility, ...] = ()

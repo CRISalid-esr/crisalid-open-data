@@ -65,8 +65,12 @@ ENTITY_TYPES: Dict[str, EntityType] = {
         # External people have no type: they are never entities
         EntityType(
             PERSON, PersonIdentity, PublicPerson, person_ref, rank=1,
-            # A membership is never an employment
-            links={"memberships": ("memberships",), "employments": ("employments",)},
+            # None of these links may be presented as another
+            links={
+                "memberships": ("memberships",),
+                "employments": ("employments",),
+                "responsibilities": ("responsibilities",),
+            },
         ),
     )
 }

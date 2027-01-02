@@ -116,10 +116,14 @@ def _add_date(graph: Graph, node: BNode, predicate: URIRef, value: Optional[date
         graph.add((node, predicate, Literal(value.isoformat(), datatype=XSD.date)))
 
 
-def add_position(graph: Graph, involvement: BNode, code: Optional[str]) -> None:
-    """Add the code of the position held through a link, if there is one."""
+def add_position(
+        graph: Graph, involvement: BNode, code: Optional[str],
+        titles: Iterable[PublicLiteral] = (),
+) -> None:
+    """Add the position held through a link, with its titles, if there is a code."""
     if code:
         position = BNode()
         graph.add((involvement, cerif.HAS_POSITION, position))
         graph.add((position, RDF.type, cerif.POSITION))
         graph.add((position, cerif.POSITION_CODE, Literal(code)))
+        add_texts(graph, position, cerif.POSITION_TITLE, titles)

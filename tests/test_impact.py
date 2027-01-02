@@ -113,13 +113,14 @@ async def people_around(sources, uid):
     return [key.uid for key in found if key.entity_type == "person"]
 
 
-async def test_members_and_employees():
+async def test_members_employees_and_holders_of_responsibilities():
     assert set(await people_around(both_sources(), LAB)) == {AUTHOR, MEMBER, DOCTORAL}
     # Structures are found too
     found = (await neighbours_in_source(both_sources(), "structure", UNIV)).entities
     assert set(found) == {
         EntityKey("structure", ADMIN), EntityKey("structure", SUPPORT),
         EntityKey("structure", LAB), EntityKey("person", MEMBER),
+        EntityKey("person", AUTHOR), EntityKey("person", DOCTORAL),
     }
 
 
@@ -127,13 +128,14 @@ async def test_person_linked_both_ways():
     sources = both_sources()
     employment = sources["person"].entities[MEMBER].employments[0].model_dump()
     sources["person"].change(MEMBER, memberships=[{"target": employment["target"]}])
-    assert await people_around(sources, UNIV) == [MEMBER]
+    assert (await people_around(sources, UNIV)).count(MEMBER) == 1
 
 
 @pytest.mark.parametrize("loop", [False, True])
 async def test_person_reached_through_external_structures(loop):
     sources = both_sources(through_external_structures(loop))
-    assert set(await people_around(sources, UNIV)) == {MEMBER, HOSTED}
+    assert HOSTED not in await people_around(both_sources(), UNIV)
+    assert set(await people_around(sources, UNIV)) == {MEMBER, HOSTED, AUTHOR, DOCTORAL}
 
 
 async def test_person_with_the_uid_of_a_structure():

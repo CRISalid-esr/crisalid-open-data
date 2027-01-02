@@ -103,6 +103,14 @@ No institution module SHALL be able to publish a link to an unpublished entity, 
 - **WHEN** the public view of an institution module presents the membership of a person in a structure as an employment by this structure
 - **THEN** the employment is removed before conversion
 
+#### Scenario: A replaced view invents a responsibility
+- **WHEN** the public view of an institution module presents the membership or the employment of a person in a structure as a responsibility in this structure
+- **THEN** the responsibility is removed before conversion
+
+#### Scenario: A replaced view turns a responsibility into another link
+- **WHEN** the public view of an institution module presents the responsibility of a person in a structure as a membership or an employment
+- **THEN** this membership or employment is removed before conversion
+
 ### Requirement: Decisions are reproducible
 Rules SHALL perform no input or output, and SHALL receive the current date and the publication state of other entities from their caller.
 

@@ -27,3 +27,9 @@ p:a1111111-1111-4111-8111-111111111111 a cerif:Person ;
 [] a cerif:Membership ;
     activity:hasActor p:a1111111-1111-4111-8111-111111111111 ;
     involvement:involvesActorIn s:33333333-3333-4333-8333-333333333333 .
+
+[] a cerif:Responsibility, cerif:Involvement ;
+    activity:hasActor p:a1111111-1111-4111-8111-111111111111 ;
+    involvement:involvesActorIn s:55555555-5555-4555-8555-555555555555 ;
+    involvement:position [ a cerif:Position ; position:code "D30" ;
+        position:title "Directrice par intérim"@fr ] .

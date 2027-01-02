@@ -83,15 +83,53 @@ def register(registry):
         )})
 ```
 
+The labels of a responsibility itself are free text that nobody checks before publication. To publish the labels of its position only:
+
+```python
+from app.rules.defaults.people import person_view
+
+
+def register(registry):
+    @registry.view("person")
+    def view_without_free_text(person):
+        return person_view(person.model_copy(update={"responsibilities": tuple(
+            link.model_copy(update={"labels": ()}) for link in person.responsibilities
+        )}))
+```
+
+By default, holding a responsibility does not make a person public. To also publish the people who hold chosen ones, here the president (`P00`) and the secretary general (`P50`):
+
+```python
+from app.rules.defaults.people import has_documents_or_research_unit
+
+PUBLIC_FUNCTIONS = {"P00", "P50"}
+
+
+def register(registry):
+    @registry.condition(
+        "person", "PERS-01",
+        wording="La personne a un document, appartient à une unité de recherche publiée et à "
+                "aucune école doctorale, ou exerce une fonction publique dans une structure publiée.",
+    )
+    def has_documents_research_unit_or_function(person, context):
+        return has_documents_or_research_unit(person, context) or any(
+            link.position.generic_code in PUBLIC_FUNCTIONS
+            and context.is_published("structure", link.target.uid)
+            for link in person.responsibilities
+        )
+```
+
+Dates are ignored here: a person who no longer holds the function is published too.
+
 To disable a default condition, call `registry.disable("STRUCT-01")`. If no other condition is left for the type, nothing of that type is published any more: to publish every structure, replace the condition with one that returns `True`.
 
 ### Conditions
 
 - A condition receives the entity as read from the graph (`app/models/source/structure.py`, `app/models/source/person.py`) and a context. It must return `True` or `False`: anything else counts as an error, and the entity is not published.
-- A person comes with `has_documents`, and with their memberships and employments. The target of each link gives its `uid`, its `public_id`, whether it is external, and its labels (`types`), which `structure_kind` understands.
+- A person comes with `has_documents`, and with their memberships, employments and responsibilities. The target of each link gives its `uid`, its `public_id`, whether it is external, and its labels (`types`), which `structure_kind` understands. A responsibility also gives its own `labels` and its `position`, with a `generic_code` and `labels`.
 - `context.today` is the current date, and `context.is_published("structure", uid)` tells whether another internal structure is published (`"external-structure"` for an external one). It only knows the entities that can be reached by following links from the one being decided on; asking about any other is an error, as are conditions that depend on each other in a loop.
 - Types come in this order: structures, people. A condition may ask about its own type or an earlier one: a condition for people may depend on structures, but one for structures that asks about a person is in error, and the structure is not published.
-- When a structure enters or leaves publication, the structures that point to it, its members and its employees are decided again at once, directly or through external structures, and so on if a structure changes in turn. A condition that asks `context.is_published` about a direct parent, a structure of membership or an employer is therefore always up to date. One that depends on anything else about another structure, such as its type, its labels or the publication of a more distant ancestor, only takes effect on a change of the entity itself, or at the next full pass. For example, when a structure changes kind but stays published, `PERS-01` is not applied again to its members at once.
+- When a structure enters or leaves publication, the structures that point to it, its members, its employees and those who hold a responsibility in it are decided again at once, directly or through external structures, and so on if a structure changes in turn. A condition that asks `context.is_published` about a direct parent, a structure of membership, an employer or the structure of a responsibility is therefore always up to date. One that depends on anything else about another structure, such as its type, its labels or the publication of a more distant ancestor, only takes effect on a change of the entity itself, or at the next full pass. For example, when a structure changes kind but stays published, `PERS-01` is not applied again to its members at once.
 - Conditions perform no input or output, and never read the clock themselves.
 - An added identifier looks like `P1-STRUCT-10`. The prefix `CORE-` is reserved.
 - The wording is in French. It is optional, but a condition without one appears as such in the list of rules.
@@ -106,8 +144,10 @@ The public view of a person holds:
 
 - **a name**, which is required: the display name and, if the source gives exactly one structured name, the first and family names. With several structured names, nothing tells which one is current, so none is published;
 - **identifiers**, of these types only: `orcid`, `idref`, `idhals`, `idhali`, `scopus`. `eppn`, `local` and `oscar` are refused, even from a module;
-- **memberships and employments**, with their dates when they are known. A module cannot present a membership as an employment, nor the reverse;
-- **the code of the position** of an employment, from the closed list `PositionCode`. An unknown code is left out. So are, by default, `CDD`, `CDDA`, `CDDB`, `CDDC` and `Stag`, which describe a type of contract or an internship: the example above shows how to publish them.
+- **memberships, employments and responsibilities**, with their dates when they are known. A module cannot present one of these three kinds of link as another;
+- **the code of the position** of an employment, from the closed list `PositionCode`. An unknown code is left out. So are, by default, `CDD`, `CDDA`, `CDDB`, `CDDC` and `Stag`, which describe a type of contract or an internship: the first example above shows how to publish them;
+- **the code of a responsibility**, which is the generic code of its position, from the closed list `ResponsibilityCode`. A responsibility with any other code, such as `TECH_ADMIN`, is left out as a whole by default. A module cannot publish one: the view would be invalid, and the person not published. The local code of a position is not read at all;
+- **the titles of a responsibility**: by default its own labels or, if it has none, those of its position. The two are never mixed, even across languages.
 
 ## Errors at startup
 
@@ -120,7 +160,7 @@ Every replaced or disabled default condition is logged when the rules are loaded
 - Without a condition, or when a condition fails with an error, nothing is published.
 - An internal structure or person without a `public_id` is not published.
 - An external person is not published, and no rule is read for them.
-- Links to structures that are not published, internal or external, are removed after the view is built, as are links that the source does not hold. For people, this applies to memberships and employments separately.
+- Links to structures that are not published, internal or external, are removed after the view is built, as are links that the source does not hold. For people, this applies to memberships, employments and responsibilities separately.
 - Only a valid public view is converted.
 
 When one of these guarantees is the reason of a refusal, the decision gives a reserved identifier:

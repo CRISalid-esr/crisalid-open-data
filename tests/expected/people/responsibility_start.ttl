@@ -1,0 +1,23 @@
+@prefix cerif: <https://w3id.org/cerif2/> .
+@prefix person: <https://w3id.org/cerif2/Person#> .
+@prefix name: <https://w3id.org/cerif2/Person_Name#> .
+@prefix agent: <https://w3id.org/cerif2/Agent#> .
+@prefix activity: <https://w3id.org/cerif2/Activity#> .
+@prefix involvement: <https://w3id.org/cerif2/Involvement#> .
+@prefix position: <https://w3id.org/cerif2/Position#> .
+@prefix range: <https://w3id.org/cerif2/Date_Range#> .
+@prefix orcid: <https://w3id.org/cerif2/ORCID_Identifier#> .
+@prefix local: <https://w3id.org/cerif2/Local_Agent_Identifier#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix p: <https://data.example.org/person/> .
+@prefix s: <https://data.example.org/structure/> .
+@prefix x: <https://data.example.org/external-structure/> .
+
+p:11111111-1111-4111-8111-111111111111 a cerif:Person ;
+    person:name [ a cerif:Person_Name ; name:displayName "Camille Exemple"@und ] .
+
+[] a cerif:Responsibility, cerif:Involvement ;
+    activity:hasActor p:11111111-1111-4111-8111-111111111111 ;
+    involvement:involvesActorIn s:55555555-5555-4555-8555-555555555555 ;
+    activity:dateRange [ a cerif:Date_Range ; range:startDate "2020-01-01"^^xsd:date ] ;
+    involvement:position [ a cerif:Position ; position:code "D30" ] .

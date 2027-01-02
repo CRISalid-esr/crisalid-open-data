@@ -2,7 +2,9 @@
 Handling of the signals that concern people: their own, and those of their structures
 """
 import pytest
+from rdflib import RDF
 
+from app.mapping import cerif
 from app.messaging.handler import NeighboursError, SignalHandler
 from app.messaging.signals import Action, Signal
 from app.source.base import SourceError
@@ -106,6 +108,39 @@ async def test_employer_leaving_publication():
     source.change(UNIV, **UNPUBLISHED)
     await SignalHandler(sync).handle(updated(UNIV))
     assert await sync.store.has_graph(MEMBER_IRI)
+    assert await sync.store.graphs_mentioning(UNIV_IRI) == frozenset()
+
+
+def director():
+    """People with an author whose only link is a responsibility in the university"""
+    univ = FakeSource().entities[UNIV]
+    people = FakePeople()
+    people.change(HOSTED, employments=[], responsibilities=[{
+        "target": {"uid": UNIV, "public_id": univ.public_id, "types": univ.types},
+        "position": {"generic_code": "P00"},
+    }])
+    return people
+
+
+async def test_structure_with_a_director_entering_publication():
+    source, people = FakeSource(), director()
+    source.change(UNIV, **UNPUBLISHED)
+    sync = await filled(source, people)
+    assert await sync.store.has_graph(HOSTED_IRI) and not mentions(sync, HOSTED_IRI, UNIV_IRI)
+    source.entities[UNIV] = FakeSource().entities[UNIV]
+    await SignalHandler(sync).handle(updated(UNIV))
+    assert mentions(sync, HOSTED_IRI, UNIV_IRI)
+    assert (None, RDF.type, cerif.RESPONSIBILITY) in graph(sync, HOSTED_IRI)
+
+
+async def test_structure_with_a_director_leaving_publication():
+    source = FakeSource()
+    sync = await filled(source, director())
+    assert mentions(sync, HOSTED_IRI, UNIV_IRI)
+    source.change(UNIV, **UNPUBLISHED)
+    await SignalHandler(sync).handle(updated(UNIV))
+    assert await sync.store.has_graph(HOSTED_IRI)
+    assert (None, RDF.type, cerif.RESPONSIBILITY) not in graph(sync, HOSTED_IRI)
     assert await sync.store.graphs_mentioning(UNIV_IRI) == frozenset()
 
 
