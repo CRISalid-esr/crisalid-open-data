@@ -2,7 +2,7 @@
 
 CRISalid open data publishes the public subset of a CRISalid institutional knowledge graph as linked data, expressed in [CERIF](https://github.com/EuroCRIS/CERIF-Core).
 
-The project is at an early stage: it publishes structures only. It follows the changes of the knowledge graph as they happen, and a full pass, run by hand or on a schedule, brings the whole store in line. See the [intent document](docs/intents/init.md).
+The project is at an early stage: it publishes structures and people. It follows the changes of the knowledge graph as they happen, and a full pass, run by hand or on a schedule, brings the whole store in line. See the [intent document](docs/intents/init.md).
 
 ## Installation
 
@@ -58,13 +58,20 @@ python -m app.cli rebuild --dry-run --triples    # also print the triples; the o
 python -m app.cli rebuild
 ```
 
-The full pass syncs every structure of the knowledge graph, deletes the graphs left over in the store, then looks for forbidden data in it. The store is never emptied, so it stays available meanwhile.
+The full pass syncs every internal structure of the knowledge graph, then every internal person, deletes the graphs left over in the store, then looks for forbidden data in it. The store is never emptied, so it stays available meanwhile.
 
 **The store must be dedicated to this service**: the full pass deletes every named graph that is not at an address of its own, including those written with another `PUBLIC_BASE_IRI`. Always start with a dry run on a store that has not been used yet, and after any change of settings or rules.
 
+**People are published by default**: every internal person who passes [`PERS-01`](docs/rules.md#default-conditions), with their name, public identifiers, memberships and employments. Before the first pass with people, run a dry run and read the decisions about them. To hold them back, disable the condition in the [rules module](docs/rules.md) of the institution: without a condition, nobody is published, and the next full pass deletes the graphs of those who were.
+
+```python
+def register(registry):
+    registry.disable("PERS-01")
+```
+
 - Logs are written to standard output, one JSON object per line; in a dry run, to standard error. They hold internal identifiers, as does the report of a dry run: do not publish them.
-- The exit status is 1 if a structure could not be synced, if the source or the store could not be reached, or if forbidden data was found; otherwise 0.
-- If the knowledge graph gives no structure at all while the store holds graphs, nothing is deleted. To really unpublish everything, clear the store by hand.
+- The exit status is 1 if a structure or a person could not be synced, if the source or the store could not be reached, or if forbidden data was found; otherwise 0.
+- If the knowledge graph gives no structure at all while the store holds graphs, or no internal person while the store holds graphs of people, the pass stops before writing or deleting anything. To really unpublish everything, clear the store by hand.
 
 ## Following changes
 
@@ -72,7 +79,7 @@ The full pass syncs every structure of the knowledge graph, deletes the graphs l
 python -m app.cli listen
 ```
 
-This long-running process consumes the structure events of the `graph` exchange. A message only says which structure to sync: what is published is always read from the GraphQL API. When a structure enters or leaves publication, those that point to it are synced too.
+This long-running process consumes the structure and person events of the `graph` exchange. A message only says which structure or person to sync: what is published is always read from the GraphQL API. When a structure enters or leaves publication, the structures that point to it, its members and its employees are synced too. For a large institution this takes a while, and the next messages wait.
 
 On a first start, run `listen` first, then `rebuild` while it is running: the queue keeps what changes from then on, and the full pass handles everything that happened before.
 
@@ -82,6 +89,8 @@ On a first start, run `listen` first, then `rebuild` while it is running: the qu
 - Logs are written as for the full pass.
 
 Two durable queues are declared: `crisalid-open-data` and `dlq.crisalid-open-data`. If the listener is stopped for good, delete both, otherwise the first one keeps filling up.
+
+The listener adds its bindings to the queue at startup and never removes any. To go back to a version that only knows structures, stop the listener and remove the binding `event.people.person.*.*` from the queue `crisalid-open-data`: otherwise the earlier version sends every person event to the dead-letter queue. The `rebuild` of that version then deletes the graphs of people.
 
 A message that cannot be handled goes to `dlq.crisalid-open-data`, and an error in the logs gives the `uid` and the reason. These messages are there for diagnosis and are never replayed: fix the cause, run `rebuild`, which does the work they stood for, then purge the queue. They hold internal data: do not publish them.
 

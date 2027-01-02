@@ -9,7 +9,7 @@ from app.models.public.base import EntityKind, EntityRef, PublicModel
 from app.models.public.person import PublicPerson
 from app.models.public.structure import PublicStructure
 from app.models.source.base import EntityIdentity
-from app.models.source.person import PersonSource
+from app.models.source.person import PersonIdentity
 from app.models.source.structure import StructureIdentity
 from app.rules.refs import person_ref, structure_ref
 
@@ -64,7 +64,7 @@ ENTITY_TYPES: Dict[str, EntityType] = {
         ),
         # External people have no type: they are never entities
         EntityType(
-            PERSON, PersonSource, PublicPerson, person_ref, rank=1,
+            PERSON, PersonIdentity, PublicPerson, person_ref, rank=1,
             # A membership is never an employment
             links={"memberships": ("memberships",), "employments": ("employments",)},
         ),

@@ -45,7 +45,11 @@ class SourceEmployment(SourceModel):
     end_date: Optional[date] = None
 
 
-class PersonSource(EntityIdentity):
+class PersonIdentity(EntityIdentity):
+    """What designates a person."""
+
+
+class PersonSource(PersonIdentity):
     """A person, as read from the knowledge graph."""
     display_name: Optional[str] = None
     names: Tuple[SourcePersonName, ...] = ()

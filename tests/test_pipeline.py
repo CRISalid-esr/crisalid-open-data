@@ -41,10 +41,11 @@ class RecordingStore(MemoryStore):
         await super().delete_graph(iri)
 
 
-def pipeline(source=None, module=None, store=None):
-    """Build a pipeline on fakes"""
+def pipeline(source=None, module=None, store=None, people=None):
+    """Build a pipeline on fakes, without a source of people by default"""
+    sources = {"structure": source or FakeSource()} | ({"person": people} if people else {})
     return Pipeline(
-        {"structure": source or FakeSource()}, store or RecordingStore(), engine(module),
+        sources, store or RecordingStore(), engine(module),
         PublicIris(get_app_settings().public_base_iri), lambda: TODAY,
     )
 
@@ -175,7 +176,7 @@ async def test_reference_not_published():
 
 async def test_external_structures_referring_to_each_other():
     source = FakeSource()
-    source.structures["ror-2"] = structure(
+    source.entities["ror-2"] = structure(
         uid="ror-2", public_id=None, external=True, part_of=[link(source, EXTERNAL_UID)]
     )
     source.change(EXTERNAL_UID, part_of=[link(source, "ror-2")])

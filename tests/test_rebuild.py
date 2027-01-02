@@ -21,10 +21,10 @@ PERSON_IRI = f"{BASE}/person/{ORPHAN_ID}"
 OTHER_EXTERNAL_IRI = f"{BASE}/external-structure/ror-2"
 
 
-async def full_pass(source=None, store=None, module=None, dry_run=False):
+async def full_pass(source=None, store=None, module=None, dry_run=False, people=None):
     """Run a full pass on fakes, and return its summary and its report"""
     lines = []
-    sync = pipeline(source, module, store)
+    sync = pipeline(source, module, store, people)
     summary = await FullPass(sync, lines.append, dry_run).run()
     return summary, lines
 
@@ -145,7 +145,7 @@ async def test_empty_source_and_empty_store():
 async def test_lost_deletion():
     source, store = FakeSource(), RecordingStore()
     await full_pass(source, store)
-    del source.structures[TEAM]
+    del source.entities[TEAM]
     summary, lines = await full_pass(source, store)
     assert summary.succeeded and summary.deleted == 1
     assert len(await store.list_graphs()) == 6
@@ -166,7 +166,7 @@ async def test_replaced_public_id():
 async def test_structure_created_during_the_pass(monkeypatch):
     source, store = FakeSource(), await store_with(ORPHAN_IRI)
     before = await source.list_uids()
-    source.structures["local-NEW"] = structure(uid="local-NEW", public_id=ORPHAN_ID)
+    source.entities["local-NEW"] = structure(uid="local-NEW", public_id=ORPHAN_ID)
 
     async def list_before():
         return before
@@ -198,7 +198,7 @@ async def test_shared_objects_that_refer_to_each_other():
 
 async def test_shared_object_kept_through_another():
     source, store = FakeSource(), RecordingStore()
-    source.structures["ror-2"] = structure(uid="ror-2", public_id=None, external=True)
+    source.entities["ror-2"] = structure(uid="ror-2", public_id=None, external=True)
     source.change(EXTERNAL_UID, part_of=[link(source, "ror-2")])
     for _ in range(2):
         summary, _ = await full_pass(source, store)

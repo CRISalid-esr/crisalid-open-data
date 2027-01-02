@@ -23,17 +23,19 @@ def row(**fields):
 class FakeClient:
     """Answers with the given rows, by page when the query asks for one"""
 
-    def __init__(self, rows, max_page=None):
-        self.rows, self.max_page, self.variables = rows, max_page, []
+    def __init__(self, rows, max_page=None, root="organizationUnits"):
+        self.rows, self.max_page, self.root = rows, max_page, root
+        self.queries, self.variables = [], []
 
-    async def query(self, _query, variables):
-        """Record the variables and answer"""
+    async def query(self, query, variables):
+        """Record the query and its variables, and answer"""
+        self.queries.append(query)
         self.variables.append(variables)
         rows = self.rows
         if "limit" in variables:
             size = min(variables["limit"], self.max_page or variables["limit"])
             rows = rows[variables["offset"]:variables["offset"] + size]
-        return {"organizationUnits": rows}
+        return {self.root: rows}
 
 
 def source_of(*rows, **options):
@@ -137,7 +139,7 @@ async def test_fake_source_gives_the_fixture():
 async def test_referrers_over_several_pages(count, max_page):
     rows = [{"uid": f"local-{number}", "external": number == 1} for number in range(count)]
     source = source_of(*rows, max_page=max_page)
-    referrers = await source.find_referrers("parent")
+    referrers = await source.find_referrers("structure", "parent")
     assert [(item.uid, item.external) for item in referrers] == [
         (item["uid"], item["external"]) for item in rows
     ]
@@ -147,7 +149,7 @@ async def test_referrers_over_several_pages(count, max_page):
 
 async def test_invalid_referrer():
     with pytest.raises(SourceError, match="local-SECRET") as caught:
-        await source_of({"uid": "local-SECRET", "external": "HIDDEN"}).find_referrers("parent")
+        await source_of({"uid": "local-SECRET", "external": "HIDDEN"}).find_referrers("structure", "parent")
     assert "HIDDEN" not in str(caught.value)
 
 
@@ -160,4 +162,15 @@ async def test_invalid_referrer():
     ("unknown", set()),
 ])
 async def test_referrers_in_the_fake_source(uid, expected):
-    assert {item.uid for item in await FakeSource().find_referrers(uid)} == expected
+    assert {item.uid for item in await FakeSource().find_referrers("structure", uid)} == expected
+
+
+@pytest.mark.parametrize("entity_type, requests", [
+    ("structure", 1), ("external-structure", 1), ("person", 0), ("unknown", 0),
+])
+async def test_only_structures_have_referrers(entity_type, requests):
+    for source in (source_of(), FakeSource()):
+        assert await source.find_referrers(entity_type, "parent") == ()
+    client = source_of()._client  # pylint: disable=protected-access
+    await GraphQLStructures(client).find_referrers(entity_type, "parent")
+    assert len(client.variables) == requests

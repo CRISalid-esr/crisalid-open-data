@@ -10,14 +10,14 @@ from aio_pika.exceptions import CONNECTION_EXCEPTIONS
 from loguru import logger
 
 from app.messaging.handler import SignalHandler, failure_reason
-from app.messaging.signals import decode
+from app.messaging.signals import ENTITY_TYPES_BY_NAME, decode
 from app.settings.app_settings import AppSettings
 
 EXCHANGE = "graph"
 DEAD_LETTER_EXCHANGE = "dlx.graph"
 QUEUE = "crisalid-open-data"
 DEAD_LETTER_QUEUE = "dlq.crisalid-open-data"
-BINDING = "event.structures.structure.*.*"
+BINDINGS = tuple(f"event.{name}.*.*" for name in ENTITY_TYPES_BY_NAME)
 
 # The queues are also declared by crisalid-deployment: with other arguments, the broker
 # would refuse the declaration
@@ -80,7 +80,7 @@ async def listen(
             await channel.set_qos(prefetch_count=_PREFETCH)
             queue = await declare(channel)
             async with queue.iterator() as messages:
-                logger.bind(queue=QUEUE).info("Listening to structure events")
+                logger.bind(queue=QUEUE).info("Listening to events")
                 async for message in messages:
                     await process(message, handler)
     except CONNECTION_EXCEPTIONS as error:
@@ -104,7 +104,8 @@ async def declare(channel: AbstractChannel) -> AbstractQueue:
     await dead_letter_queue.bind(dead_letters, routing_key=QUEUE)
     events = await channel.declare_exchange(EXCHANGE, topic, durable=True)
     queue = await channel.declare_queue(QUEUE, durable=True, arguments=_ARGUMENTS)
-    await queue.bind(events, routing_key=BINDING)
+    for binding in BINDINGS:  # added to those that the queue already has
+        await queue.bind(events, routing_key=binding)
     return queue
 
 

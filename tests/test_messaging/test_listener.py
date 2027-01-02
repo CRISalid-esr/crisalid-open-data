@@ -6,18 +6,20 @@ from aio_pika.exceptions import ChannelInvalidStateError
 
 from app.messaging import listener
 from app.messaging.handler import SignalHandler
-from app.messaging.listener import ConsumptionProbe, process
-from tests.fakes import FakeSource
+from app.messaging.listener import ConsumptionProbe, declare, process
+from tests.fakes import FakePeople, FakeSource
+from tests.helpers import person
 from tests.test_evaluation import LAB
-from tests.test_messaging.test_signals import body, key
+from tests.test_impact import AUTHOR
+from tests.test_messaging.test_signals import PEOPLE, body, key, person_body
 from tests.test_pipeline import LAB_IRI, pipeline
 
 
 class FakeMessage:
     """Records what becomes of a message"""
 
-    def __init__(self, content, redelivered=False, lost=False):
-        self.routing_key, self.body, self.redelivered = key(), content, redelivered
+    def __init__(self, content, redelivered=False, lost=False, routing_key=key()):
+        self.routing_key, self.body, self.redelivered = routing_key, content, redelivered
         self.lost = lost
         self.outcome = None
 
@@ -56,6 +58,30 @@ async def test_failure_is_set_aside(logs, content, uid):
     [line] = logs()
     assert (line["level"], line["routing_key"], line.get("uid")) == ("ERROR", key(), uid)
     assert "HIDDEN" not in json.dumps(line)
+
+
+async def test_failure_about_a_person_hides_personal_data(logs):
+    people = FakePeople()
+    people.failing.add(AUTHOR)
+    routing_key = key(name=PEOPLE)
+    message = FakeMessage(person_body(uid=AUTHOR), routing_key=routing_key)
+    await process(message, SignalHandler(pipeline(people=people)))
+    assert message.outcome == "reject"
+    [line] = logs()
+    assert (line["level"], line["routing_key"], line["entity_type"], line["uid"]) == (
+        "ERROR", routing_key, "person", AUTHOR
+    )
+    assert "HIDDEN" not in json.dumps(line) and "Camille" not in json.dumps(line)
+
+
+async def test_external_person_is_acknowledged():
+    people = FakePeople({"ext": person(uid="ext", external=True, has_documents=True)})
+    sync = pipeline(people=people)
+    message = FakeMessage(
+        person_body(uid="ext", external=True, public_id=None), routing_key=key(name=PEOPLE)
+    )
+    await process(message, SignalHandler(sync))
+    assert message.outcome == "ack" and sync.store.writes == []
 
 
 async def test_message_of_an_unexpected_error_is_not_logged(logs):
@@ -124,3 +150,51 @@ async def test_probe_does_not_wait_for_the_connection(monkeypatch):
     probe.channel = FakeChannel(["tag"], ready=False)
     async with asyncio.timeout(1):
         assert await probe.is_consuming() is False
+
+
+class FakeBroker:
+    """Stands for a channel, and records the declarations made on it"""
+
+    def __init__(self):
+        self.queues, self.bindings = [], []
+
+    async def declare_exchange(self, name, _type, durable):
+        """Declare an exchange"""
+        assert durable
+        return name
+
+    async def declare_queue(self, name, durable, arguments):
+        """Declare a queue"""
+        assert durable
+        self.queues.append((name, arguments))
+        return FakeQueue(name, self.bindings)
+
+
+class FakeQueue:  # pylint: disable=too-few-public-methods
+    """Records its bindings"""
+
+    def __init__(self, name, bindings):
+        self.name, self.bindings = name, bindings
+
+    async def bind(self, exchange, routing_key):
+        """Bind the queue"""
+        self.bindings.append((exchange, self.name, routing_key))
+
+
+async def test_declarations():
+    broker = FakeBroker()
+    queue = await declare(broker)
+    assert queue.name == "crisalid-open-data"
+    # Other arguments than those of crisalid-deployment would be refused by the broker
+    assert broker.queues == [
+        ("dlq.crisalid-open-data", {"x-consumer-timeout": 43_200_000}),
+        ("crisalid-open-data", {
+            "x-consumer-timeout": 43_200_000, "x-dead-letter-exchange": "dlx.graph",
+            "x-dead-letter-routing-key": "crisalid-open-data",
+        }),
+    ]
+    assert broker.bindings == [
+        ("dlx.graph", "dlq.crisalid-open-data", "crisalid-open-data"),
+        ("graph", "crisalid-open-data", "event.structures.structure.*.*"),
+        ("graph", "crisalid-open-data", "event.people.person.*.*"),
+    ]

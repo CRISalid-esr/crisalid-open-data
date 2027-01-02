@@ -11,13 +11,13 @@ from pydantic import ValidationError
 from rdflib import Graph, URIRef
 
 from app.evaluation import LoadedEntities, load
+from app.mapping.conversion import to_triples
 from app.mapping.iris import InvalidIriError, PublicIris
-from app.mapping.structures import to_triples
 from app.models.keys import EntityKey
 from app.models.public.base import EntityKind, EntityRef
 from app.rules.engine import Decision, RuleEngine
 from app.rules.entity_types import ENTITY_TYPES
-from app.source.base import StructuresSource
+from app.source.base import EntitySource
 from app.store.base import RdfStore
 
 
@@ -50,7 +50,7 @@ class Outcome:
 @dataclass(frozen=True)
 class Pipeline:
     """Reads, decides, converts, then writes or removes. `sources` are given by entity type."""
-    sources: Mapping[str, StructuresSource]
+    sources: Mapping[str, EntitySource]
     store: RdfStore
     engine: RuleEngine
     iris: PublicIris

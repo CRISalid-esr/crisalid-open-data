@@ -60,7 +60,7 @@ async def test_parent_entering_publication():
     source.change(LAB, **UNPUBLISHED)
     sync = await filled(source)
     assert not mentions(sync, TEAM_IRI, LAB_IRI)
-    source.structures[LAB] = FakeSource().structures[LAB]
+    source.entities[LAB] = FakeSource().entities[LAB]
     await SignalHandler(sync).handle(updated())
     assert mentions(sync, TEAM_IRI, LAB_IRI)
 
@@ -79,7 +79,7 @@ async def test_parent_leaving_publication():
 async def test_structure_deleted(graph_left):
     source = FakeSource()
     sync = await filled(source)
-    del source.structures[LAB]
+    del source.entities[LAB]
     if not graph_left:  # an earlier attempt was interrupted after the deletion
         await sync.store.delete_graph(LAB_IRI)
     await SignalHandler(sync).handle(
@@ -107,7 +107,7 @@ async def test_chain_of_publications():
     source = FakeSource()
     # A condition of the module: every parent must be published
     source.change(LAB, member_of=[])
-    source.structures["local-SUBTEAM"] = source.structures[TEAM].model_copy(update={
+    source.entities["local-SUBTEAM"] = source.entities[TEAM].model_copy(update={
         "uid": "local-SUBTEAM", "public_id": "77777777-7777-4777-8777-777777777777",
     })
     source.change("local-SUBTEAM", part_of=[link(source, TEAM)])
@@ -122,7 +122,7 @@ async def test_chain_of_publications():
 
 async def test_structures_pointing_to_each_other():
     source = FakeSource()
-    source.structures = {uid: source.structures[uid] for uid in (LAB, TEAM)}
+    source.entities = {uid: source.entities[uid] for uid in (LAB, TEAM)}
     source.change(LAB, member_of=[], part_of=[link(source, TEAM)])
     sync = pipeline(source)
     await SignalHandler(sync).handle(updated())
@@ -183,7 +183,7 @@ async def test_interruption_before_the_neighbours():
     source = FakeSource()
     source.change(LAB, **UNPUBLISHED)
     sync = await filled(source)
-    source.structures[LAB] = FakeSource().structures[LAB]
+    source.entities[LAB] = FakeSource().entities[LAB]
     sync.store.refused = TEAM_IRI
     clock = Clock(lambda: setattr(sync.store, "refused", None))
     await SignalHandler(sync, clock.sleep).handle(updated())
@@ -195,7 +195,7 @@ async def test_message_redelivered_after_an_interruption():
     source = FakeSource()
     source.change(LAB, **UNPUBLISHED)
     sync = await filled(source)
-    source.structures[LAB] = FakeSource().structures[LAB]
+    source.entities[LAB] = FakeSource().entities[LAB]
     await sync.sync("structure", LAB)  # then the process stops
     await SignalHandler(sync).handle(updated(), redelivered=True)
     assert mentions(sync, TEAM_IRI, LAB_IRI)
@@ -204,7 +204,7 @@ async def test_message_redelivered_after_an_interruption():
 async def test_interruption_further_down_the_chain():
     """The team had changed as a result, but not those that point to it"""
     source = FakeSource()
-    source.structures["local-SUBTEAM"] = source.structures[TEAM].model_copy(update={
+    source.entities["local-SUBTEAM"] = source.entities[TEAM].model_copy(update={
         "uid": "local-SUBTEAM", "public_id": "77777777-7777-4777-8777-777777777777",
     })
     source.change("local-SUBTEAM", part_of=[link(source, TEAM)])
@@ -220,7 +220,7 @@ async def test_failing_neighbour_does_not_prevent_the_others(logs, error):
     source = FakeSource()
     source.change(UNIV, **UNPUBLISHED)
     sync = await filled(source)
-    source.structures[UNIV] = FakeSource().structures[UNIV]
+    source.entities[UNIV] = FakeSource().entities[UNIV]
     read = source.read
 
     async def failing_read(uids):
