@@ -7,15 +7,31 @@ Brings the whole triple store in line with the source and the current rules, rem
 ## Requirements
 
 ### Requirement: Every entity of the source is synced
-The full pass SHALL list every internal structure of the source and sync each one as if an event had been received for it. External structures SHALL only be written through the entities that refer to them.
+The full pass SHALL list every internal structure and every internal person of the source, and sync each one as if an event had been received for it, structures first. External structures SHALL only be written through the entities that refer to them, and external people SHALL NOT be listed.
 
 #### Scenario: Structure that became publishable
 - **WHEN** a structure without a graph now passes the conditions
 - **THEN** it has a graph after the full pass
 
 #### Scenario: External structure nobody refers to
-- **WHEN** no published structure refers to an external structure
+- **WHEN** no published entity refers to an external structure
 - **THEN** it has no graph after the full pass
+
+#### Scenario: Person that became publishable
+- **WHEN** a person without a graph got a first document since the last pass
+- **THEN** they have a graph after the full pass
+
+#### Scenario: External structure referred to by a person only
+- **WHEN** the only reference to an external institution is the employment of a published person
+- **THEN** the institution has a graph after the full pass
+
+#### Scenario: External people
+- **WHEN** the source holds external people
+- **THEN** they are neither counted in the summary nor given a graph
+
+#### Scenario: Links during the first pass with people
+- **WHEN** a full pass publishes a person and their research unit for the first time
+- **THEN** the graph of the unit is written before that of the person
 
 ### Requirement: The store stays available
 The full pass SHALL NOT empty the store. The graph of an entity that is published before and after the pass SHALL be available throughout.
@@ -51,7 +67,7 @@ The full pass SHALL delete the graph of a shared object that no entity graph ref
 - **THEN** both graphs are deleted
 
 ### Requirement: A failure never causes a deletion
-The system SHALL NOT delete a graph because the source or the store could not be read. It SHALL remove leftovers only after listing the source completely.
+The system SHALL NOT delete a graph because the source or the store could not be read. It SHALL remove leftovers only after listing the source completely, and SHALL stop if the source lists no entity of a type of which the store holds graphs.
 
 #### Scenario: One entity cannot be read
 - **WHEN** the sync of one structure fails
@@ -65,6 +81,14 @@ The system SHALL NOT delete a graph because the source or the store could not be
 - **WHEN** the source lists no internal structure while the store holds named graphs
 - **THEN** the pass stops without deleting anything, and the command ends with an error status
 
+#### Scenario: No person in the source
+- **WHEN** the source lists structures but no internal person, while the store holds graphs of people
+- **THEN** the pass stops without writing or deleting anything, and the command ends with an error status that names the type
+
+#### Scenario: First pass with people
+- **WHEN** the store holds graphs of structures and none of people
+- **THEN** the pass runs to its end, whether or not the source lists people
+
 ### Requirement: Unknown graphs are deleted
 The store is dedicated to the service. The full pass SHALL delete every named graph whose IRI the service could not have built with the current settings, or whose type of entity it does not sync, and SHALL log each deletion as a warning.
 
@@ -77,7 +101,7 @@ The store is dedicated to the service. The full pass SHALL delete every named gr
 - **THEN** the unknown graph is not deleted
 
 #### Scenario: Type that is not synced
-- **WHEN** the store holds a graph at the address of a person, while the service does not sync people
+- **WHEN** the store holds a graph at the address of a document, while the service does not sync documents
 - **THEN** the full pass deletes it, with a warning
 
 ### Requirement: The store is checked for forbidden data
