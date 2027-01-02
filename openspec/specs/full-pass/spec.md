@@ -136,11 +136,19 @@ After each full pass that writes, the system SHALL look for forbidden data in th
 - **THEN** the check does not report it
 
 #### Scenario: Link written in the graph of another entity
-- **WHEN** a graph holds a `Membership` or an `Employment` whose actor is missing, or is not the entity of this graph
+- **WHEN** a graph holds a `Membership`, an `Employment` or a `Responsibility` whose actor is missing, or is not the entity of this graph
 - **THEN** the check reports it
 
 #### Scenario: Link written in the graph of its owner
-- **WHEN** the actor of every `Membership` and `Employment` of a graph is the entity of this graph
+- **WHEN** the actor of every `Membership`, `Employment` and `Responsibility` of a graph is the entity of this graph
+- **THEN** the check does not report it
+
+#### Scenario: Responsibility with a forbidden code
+- **WHEN** a graph holds a `Responsibility` whose position has a code outside the closed list, such as `TECH_ADMIN`, or has no code
+- **THEN** the check reports it
+
+#### Scenario: Responsibility with an accepted code
+- **WHEN** the position of every `Responsibility` of a graph has a code of the closed list
 - **THEN** the check does not report it
 
 ### Requirement: The pass ends with a summary

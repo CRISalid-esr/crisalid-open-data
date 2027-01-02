@@ -145,12 +145,20 @@ When an event makes an entity enter or leave publication, the system SHALL sync 
 - **WHEN** a person has the same `uid` as a structure that enters publication, without any link to it
 - **THEN** the entities pointing to the structure are synced, and the person is not taken for it
 
+#### Scenario: Structure with a director entering publication
+- **WHEN** a structure enters publication, and a published person holds a responsibility in it without being its member or its employee
+- **THEN** the graph of the person has this responsibility, without any event about them
+
+#### Scenario: Structure with a director leaving publication
+- **WHEN** this structure leaves publication
+- **THEN** the person stays published, and their graph no longer mentions the structure
+
 ### Requirement: People are synced like structures
 The system SHALL sync an internal person by the same path as a structure: read their current state and that of the structures they depend on, decide, then replace or delete their graph.
 
 #### Scenario: Person published
 - **WHEN** an internal person who passes `PERS-01` is synced
-- **THEN** their graph holds their name, public identifiers, memberships and employments as the source gives them
+- **THEN** their graph holds their name, public identifiers, memberships, employments and organizational responsibilities as the source gives them
 
 #### Scenario: Person refused
 - **WHEN** a person who has a graph no longer passes the conditions
