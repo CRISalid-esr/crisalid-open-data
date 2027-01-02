@@ -89,7 +89,7 @@ Expected outcome: a public, read-only triple store, kept in sync continuously, c
 3. Write a link only if the entity at the other end is published. This is enforced by the core, not by institution rules. A document may still name a contributor who is not published (see decision 14).
 4. Log decisions to standard output, as structured lines, and only when a decision changes: an entity entering or leaving publication, with the identifier of the first failing condition. Unchanged decisions are logged at debug level only. A full pass ends with a summary: counts per entity type and per failing condition.
 5. Provide a dry-run mode that prints what would be published, and why, to standard output, writing nothing to the store. It also answers on demand why a given entity is or is not published, so that decisions need not be archived.
-6. Full pass (`rebuild`), in two steps. First, loop over the source: list every entity through the GraphQL API, type by type (external persons excepted), and sync each one exactly as if an event had been received for it, without emptying the store first. Only the source can reveal entities that have become publishable. Then, loop over the store: list its graphs and clean up the leftovers, i.e. the graphs that the first step did not write. Only the store keeps track of what no longer exists in the source. A leftover entity graph is checked against the source: deleted if its entity no longer exists, synced otherwise. The graph of a shared object is deleted if no entity graph of the store refers to it any more, directly or through another shared object. A graph whose IRI this service could not have built is deleted. A failure to read the source or the store never causes a deletion: leftovers are only handled once the source has been listed completely, and a source that lists nothing while the store holds graphs stops the pass.
+6. Full pass (`rebuild`), in two steps. First, loop over the source: list every entity through the GraphQL API, type by type (external persons excepted), and sync each one exactly as if an event had been received for it, without emptying the store first. Only the source can reveal entities that have become publishable. Then, loop over the store: list its graphs and clean up the leftovers, i.e. the graphs that the first step did not write. Only the store keeps track of what no longer exists in the source. A leftover entity graph is checked against the source: deleted if its entity no longer exists, synced otherwise. The graph of a shared object is deleted if no entity graph of the store refers to it any more, directly or through another shared object. A graph whose IRI this service could not have built is deleted. A failure to read the source or the store never causes a deletion: leftovers are only handled once the source has been listed completely, and the pass stops before its first write if the source lists no entity of a type while the store holds graphs of that type, or no structure while the store holds any graph. Types are synced in the order of their dependencies, structures first.
 7. Print the effective list of rules, with the origin of each (default, replaced, disabled, added) and a human-readable text per rule identifier, in French.
 8. Ignore `unchanged` events, harvesting events and change-outcome events.
 9. Log every replaced or disabled default rule at startup. Disabling an unknown identifier is an error.
@@ -140,7 +140,7 @@ Triple store  ──►  reverse proxy (read queries only)  ──►  public
 
 ### Queues and messages
 
-The primary driver of work is **AMQP** (RabbitMQ). The service binds a single queue to the `graph` exchange (topic, at-least-once delivery), for both modes. Each binding is added with the entity type it is about: only that of structures exists for now, and a new type needs a full pass anyway.
+The primary driver of work is **AMQP** (RabbitMQ). The service binds a single queue to the `graph` exchange (topic, at-least-once delivery), for both modes. Each binding is added with the entity type it is about: those of structures and people are in place, that of documents is not yet. A new type needs a full pass anyway.
 
 | Queue | Binding | Dead-letter queue |
 |---|---|---|
@@ -335,6 +335,7 @@ Three different things, not to be confused.
 - People who leave the institution are not handled for now: this is a subject of its own. IKG does not process `deleted` messages about people from the directory, so they stay in the graph, and may stay published with undated memberships. A correction cannot be told from a departure until IKG stores the history of memberships.
 - Once that history is available, a former doctoral student without documents would stay excluded by an ended membership: `PERS-01` is to be reviewed then.
 - A first or last document changes whether a person is published without any person event. Until documents are synced, only a full pass sees it.
+- A person who becomes external keeps their graph until the next full pass: their events give no `public_id`, so the listener cannot find its address.
 - When a structure changes kind but not publication, its members are not decided again before the next full pass or an event of their own.
 - The list of position codes is copied from IKG, and has to be completed when IKG adds one.
 - The accepted forms of an ORCID are the ranges assigned today, as CERIF describes them. An identifier of a new range would be left out, with a warning in the logs.
@@ -344,7 +345,7 @@ Three different things, not to be confused.
 1. Structures only: `rules`, `mapping` and tests on fixture files, no network.
 2. Store writes and the `rebuild` command.
 3. RabbitMQ listener.
-4. People and their links, then documents.
+4. People, with their memberships and employments (done), then their responsibilities, then documents.
 5. Public proxy and opening.
 
 Later versions add the other entity types of the target (projects, equipment, events, awards, editorial activities) and the downloadable full export.

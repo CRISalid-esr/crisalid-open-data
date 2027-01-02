@@ -20,12 +20,13 @@ from app.messaging.listener import ConsumptionProbe, ListenerError, listen as fo
 from app.pipeline import Pipeline
 from app.rebuild import FullPass
 from app.rules.engine import RuleEngine
-from app.rules.entity_types import STRUCTURE
+from app.rules.entity_types import PERSON, STRUCTURE
 from app.rules.loader import load_rules
 from app.rules.registry import RulesError, RuleSet
 from app.settings.app_settings import AppSettings
-from app.source.base import StructuresSource
+from app.source.base import EntitySource
 from app.source.graphql_client import GraphQLClient
+from app.source.people import GraphQLPeople
 from app.source.structures import GraphQLStructures
 from app.store.base import RdfStore
 from app.store.dry_run import DryRunStore
@@ -122,10 +123,10 @@ async def _listen(settings: AppSettings, rules: RuleSet) -> None:
 
 def _sources(
         client: httpx.AsyncClient, settings: AppSettings
-) -> Dict[str, StructuresSource]:
+) -> Dict[str, EntitySource]:
     """The sources by entity type: a type without one is neither read nor written."""
     graphql = GraphQLClient(client, settings.graphql_url, settings.graphql_api_key)
-    return {STRUCTURE: GraphQLStructures(graphql)}
+    return {STRUCTURE: GraphQLStructures(graphql), PERSON: GraphQLPeople(graphql)}
 
 
 def _store(client: httpx.AsyncClient, settings: AppSettings) -> RdfStore:

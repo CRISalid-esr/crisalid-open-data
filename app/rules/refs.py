@@ -6,7 +6,7 @@ from typing import Optional
 from pydantic import ValidationError
 
 from app.models.public.base import EntityKind, EntityRef
-from app.models.source.person import PersonSource
+from app.models.source.person import PersonIdentity
 from app.models.source.structure import StructureIdentity
 
 
@@ -23,7 +23,7 @@ def structure_ref(structure: StructureIdentity) -> Optional[EntityRef]:
     return _ref(EntityKind.STRUCTURE, structure.public_id)
 
 
-def person_ref(person: PersonSource) -> Optional[EntityRef]:
+def person_ref(person: PersonIdentity) -> Optional[EntityRef]:
     """
     Build the public reference to an internal person. An external one never has any.
 

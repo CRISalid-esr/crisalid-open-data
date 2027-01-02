@@ -20,7 +20,7 @@ An entity, structure or person, is published only if every condition of the effe
 
 External people are never published as entities, whatever the rules.
 
-External structures go through no condition: they are published because a published structure refers to them. If the public view of an external structure cannot be built, it is not published, and the links to it are left out.
+External structures go through no condition: they are published because a published structure or person refers to them. If the public view of an external structure cannot be built, it is not published, and the links to it are left out.
 
 ## Writing a module
 
@@ -91,7 +91,7 @@ To disable a default condition, call `registry.disable("STRUCT-01")`. If no othe
 - A person comes with `has_documents`, and with their memberships and employments. The target of each link gives its `uid`, its `public_id`, whether it is external, and its labels (`types`), which `structure_kind` understands.
 - `context.today` is the current date, and `context.is_published("structure", uid)` tells whether another internal structure is published (`"external-structure"` for an external one). It only knows the entities that can be reached by following links from the one being decided on; asking about any other is an error, as are conditions that depend on each other in a loop.
 - Types come in this order: structures, people. A condition may ask about its own type or an earlier one: a condition for people may depend on structures, but one for structures that asks about a person is in error, and the structure is not published.
-- When a structure enters or leaves publication, the structures that point to it are decided again at once, and so on if they change in turn. A condition that asks `context.is_published` about a direct parent is therefore always up to date. One that depends on anything else about another structure, such as its type, its labels or the publication of a more distant ancestor, only takes effect on a change of the structure itself, or at the next full pass.
+- When a structure enters or leaves publication, the structures that point to it, its members and its employees are decided again at once, directly or through external structures, and so on if a structure changes in turn. A condition that asks `context.is_published` about a direct parent, a structure of membership or an employer is therefore always up to date. One that depends on anything else about another structure, such as its type, its labels or the publication of a more distant ancestor, only takes effect on a change of the entity itself, or at the next full pass. For example, when a structure changes kind but stays published, `PERS-01` is not applied again to its members at once.
 - Conditions perform no input or output, and never read the clock themselves.
 - An added identifier looks like `P1-STRUCT-10`. The prefix `CORE-` is reserved.
 - The wording is in French. It is optional, but a condition without one appears as such in the list of rules.

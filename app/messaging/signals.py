@@ -9,7 +9,7 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.models.errors import describe_validation_error
-from app.rules.entity_types import STRUCTURE
+from app.rules.entity_types import PERSON, STRUCTURE
 
 
 class InvalidMessageError(Exception):
@@ -44,9 +44,13 @@ class _Envelope(BaseModel):
     fields: _Fields
 
 
+# The types of entity whose events are followed, by their name in the routing keys
+ENTITY_TYPES_BY_NAME = {"structures.structure": STRUCTURE, "people.person": PERSON}
+
 # The mode makes no difference: nobody is waiting for the result
 _ROUTING_KEY = re.compile(
-    rf"event\.structures\.structure\.({'|'.join(Action)})\.(?:interactive|batch)"
+    rf"event\.({'|'.join(map(re.escape, ENTITY_TYPES_BY_NAME))})"
+    rf"\.({'|'.join(Action)})\.(?:interactive|batch)"
 )
 
 
@@ -57,7 +61,8 @@ def decode(routing_key: Optional[str], body: bytes) -> Signal:
     :param routing_key: its routing key, which gives the action
     :param body: its content, in JSON
     :return: the signal
-    :raises InvalidMessageError: if the message is not a structure event, or names none
+    :raises InvalidMessageError: if the message is not an event about a followed type,
+        or names no entity
     """
     match = _ROUTING_KEY.fullmatch(routing_key or "")
     if not match:
@@ -70,6 +75,6 @@ def decode(routing_key: Optional[str], body: bytes) -> Signal:
             f"Invalid message: {describe_validation_error(error)}"
         ) from None
     return Signal(
-        entity_type=STRUCTURE, action=Action(match[1]), uid=fields.uid,
-        public_id=fields.public_id,
+        entity_type=ENTITY_TYPES_BY_NAME[match[1]], action=Action(match[2]),
+        uid=fields.uid, public_id=fields.public_id,
     )

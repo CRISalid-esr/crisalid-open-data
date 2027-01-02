@@ -21,7 +21,7 @@ SUPPORT, EXTERNAL_UID = "local-SECRET-SUPPORT", "uai-0000000X"
 
 def link(source, uid):
     """Build a link to a structure of a source"""
-    target = source.structures[uid]
+    target = source.entities[uid]
     return {"target": {
         "uid": uid, "public_id": target.public_id, "external": target.external
     }}
@@ -52,7 +52,7 @@ async def test_loop_of_links():
 
 async def test_target_that_no_longer_exists():
     source = FakeSource()
-    del source.structures[LAB]
+    del source.entities[LAB]
     structures = await loaded(source, TEAM)
     assert structures.is_published("structure", LAB) is False
     publication = structures.publish("structure", TEAM)

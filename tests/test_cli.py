@@ -11,8 +11,9 @@ from typer.testing import CliRunner
 
 from app import cli
 from app.config import get_app_settings
-from tests.fakes import FakeSource
+from tests.fakes import FakePeople, FakeSource
 from tests.test_evaluation import LAB, TEAM
+from tests.test_impact import AUTHOR, DOCTORAL
 from tests.test_pipeline import EXTERNAL_IRI, LAB_IRI, RecordingStore
 
 
@@ -28,6 +29,7 @@ def _settings(monkeypatch):
 def _services(monkeypatch):
     source, store = FakeSource(), RecordingStore()
     monkeypatch.setattr(cli, "GraphQLStructures", lambda client: source)
+    monkeypatch.setattr(cli, "GraphQLPeople", lambda client: FakePeople({}))
     monkeypatch.setattr(cli, "HttpStore", lambda client, query_url, graph_url: store)
     return source, store
 
@@ -68,6 +70,21 @@ def test_dry_run(services):
     assert "structure: 1 refused by STRUCT-01" in lines
     # Logs go to standard error
     assert json.loads(result.stderr.splitlines()[-1])["message"] == "Full pass ended"
+
+
+def test_dry_run_with_people(services, monkeypatch):
+    monkeypatch.setattr(cli, "GraphQLPeople", lambda client: FakePeople())
+    result = run("--dry-run")
+    assert result.exit_code == 0 and services[1].writes == []
+    lines = result.stdout.splitlines()
+    assert f"publish person {AUTHOR} (entered)" in lines
+    assert f"refuse person {DOCTORAL} (unchanged) PERS-01" in lines
+    assert "structure: 6 published, 0 failed" in lines
+    assert "person: 3 published, 0 failed" in lines
+    assert "person: 1 refused by PERS-01" in lines
+    assert list(json.loads(result.stderr.splitlines()[-1])["entities"]) == [
+        "structure", "external-structure", "person"
+    ]
 
 
 def test_failed_dry_run(services):

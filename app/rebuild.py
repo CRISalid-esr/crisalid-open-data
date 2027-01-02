@@ -19,7 +19,7 @@ UNKNOWN = "unknown"  # stands for the type of a graph whose address cannot be re
 
 
 class EmptySourceError(Exception):
-    """The source lists nothing although the store holds graphs: it is not to be trusted."""
+    """The source lists no entity of a type of which the store holds graphs."""
 
 
 @dataclass
@@ -102,15 +102,32 @@ class FullPass:
         return summary
 
     async def _sync_all(self) -> None:
-        keys = [
-            EntityKey(entity_type, uid)
-            for entity_type, source in self._pipeline.sources.items()
-            for uid in await source.list_uids()
-        ]
-        if not keys and await self._pipeline.store.list_graphs():
-            raise EmptySourceError("The source lists no entity, but the store holds graphs")
-        for key in keys:
-            await self._sync(key)
+        sources = self._pipeline.sources
+        # By rank, so that the links of a person never lead to a graph still to be written
+        uids = {
+            entity_type: await sources[entity_type].list_uids()
+            for entity_type in sorted(sources, key=lambda name: ENTITY_TYPES[name].rank)
+        }
+        # Before the first sync, which could already unpublish what depends on a lost type
+        for entity_type in uids:
+            if not uids[entity_type]:
+                await self._check_absence(ENTITY_TYPES[entity_type])
+        for entity_type in uids:
+            for uid in uids[entity_type]:
+                await self._sync(EntityKey(entity_type, uid))
+
+    async def _check_absence(self, entity_type: EntityType) -> None:
+        """
+        Check that a type with no entity in the source has no graph in the store either.
+        Without the first types, on which the others depend, no graph at all is expected.
+        """
+        graphs = await self._pipeline.store.list_graphs()
+        if entity_type.rank > 0:
+            graphs = {iri for iri in graphs if self._type(iri) is entity_type}
+        if graphs:
+            raise EmptySourceError(
+                f"The source lists no {entity_type.name}, but the store holds graphs"
+            )
 
     async def _sync(self, key: EntityKey) -> Optional[Outcome]:
         """Sync one entity. Its failure does not stop the pass, unless a service is lost."""

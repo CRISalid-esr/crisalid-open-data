@@ -12,7 +12,7 @@ from app.mapping.iris import InvalidIriError, PublicIris
 from app.models.keys import EntityKey
 from app.models.public.base import EntityRef
 from app.rules.entity_types import ENTITY_TYPES, type_of
-from app.source.base import SourceError, SourceUnavailableError, StructuresSource
+from app.source.base import EntitySource, SourceError, SourceUnavailableError
 from app.store.base import RdfStore
 
 
@@ -27,32 +27,35 @@ class Neighbours:
 
 
 async def neighbours_in_source(
-        sources: Mapping[str, StructuresSource], entity_type: str, uid: str
+        sources: Mapping[str, EntitySource], entity_type: str, uid: str
 ) -> Neighbours:
     """
-    Find the entities that point to one that exists, among those of the same source
+    Find the entities of any type that point to one that exists
 
     :param sources: the sources, by entity type
     :param entity_type: type of the entity
     :param uid: its `uid`
     :raises SourceError: if the source cannot be read
     """
-    source = sources[ENTITY_TYPES[entity_type].source]
     found: Dict[EntityKey, None] = {}  # in order
-    pending, seen = [uid], {uid}
+    start = EntityKey(entity_type, uid)
+    pending, seen = [start], {start}
     while pending:
-        for referrer in await source.find_referrers(pending.pop()):
-            referrer_type = type_of(referrer)
-            if not referrer_type.shared:
-                found[EntityKey(referrer_type.name, referrer.uid)] = None
-            elif referrer.uid not in seen:
-                seen.add(referrer.uid)
-                pending.append(referrer.uid)
+        target = pending.pop()
+        for source in sources.values():
+            for referrer in await source.find_referrers(*target):
+                referrer_type = type_of(referrer)
+                key = EntityKey(referrer_type.name, referrer.uid)
+                if not referrer_type.shared:
+                    found[key] = None
+                elif key not in seen:
+                    seen.add(key)
+                    pending.append(key)
     return Neighbours(tuple(found))
 
 
 async def neighbours_in_store(
-        sources: Mapping[str, StructuresSource], store: RdfStore, iris: PublicIris, iri: str
+        sources: Mapping[str, EntitySource], store: RdfStore, iris: PublicIris, iri: str
 ) -> Neighbours:
     """
     Find the entities whose graphs mention one that is not in the source any more. Those

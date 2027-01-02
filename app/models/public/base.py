@@ -20,6 +20,9 @@ class EntityKind(str, Enum):
     PERSON = "person"
 
 
+# Compared by value, so that a plain string is found too
+STRUCTURE_KINDS = (EntityKind.STRUCTURE, EntityKind.EXTERNAL_STRUCTURE)
+
 # The institution's own agents, designated by their `public_id`
 INTERNAL_KINDS = frozenset({EntityKind.STRUCTURE, EntityKind.PERSON})
 
@@ -51,7 +54,7 @@ def _is_public_id(value: str) -> bool:
 
 
 def _check_structure(ref: EntityRef) -> EntityRef:
-    if ref.kind not in (EntityKind.STRUCTURE, EntityKind.EXTERNAL_STRUCTURE):
+    if ref.kind not in STRUCTURE_KINDS:
         raise ValueError("a structure is expected")
     return ref
 
